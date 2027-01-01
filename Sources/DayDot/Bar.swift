@@ -222,7 +222,7 @@ final class Bar: ObservableObject {
     func handle(depth: CGFloat, y: CGFloat, onScreen: Bool) {
         if dragFraction != nil { return }
         guard isOpen else {
-            let near = onScreen && depth <= 20 && abs(y - middle) <= 24
+            let near = onScreen && depth <= Metrics.bump.width + 2 && abs(y - middle) <= Metrics.bump.height / 2 + 6
             letThrough(!near)
             openSoon(near, y: y)
             return

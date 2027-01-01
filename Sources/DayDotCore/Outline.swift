@@ -14,6 +14,8 @@ public enum Metrics {
     public static let flare: CGFloat = 29
     public static let gear: CGFloat = 23
     public static let settings = CGSize(width: 372, height: 476)
+    /// At rest: a small bump of black on the edge, with the dot in the middle of it.
+    public static let bump = CGSize(width: 22, height: 38)
     public static let window: CGFloat = 430
     public static let topMargin: CGFloat = 70
     public static let bottomMargin: CGFloat = 74
@@ -40,7 +42,7 @@ public struct Outline: Equatable, Sendable {
     }
 
     public static func closed(middle m: CGFloat) -> Outline {
-        Outline(depth: 0, top: m - 12, bottom: m + 12, cardDepth: 0, cardTop: m, cardBottom: m)
+        Outline(depth: Metrics.bump.width, top: m - Metrics.bump.height / 2, bottom: m + Metrics.bump.height / 2, cardDepth: 0, cardTop: m, cardBottom: m)
     }
 
     /// Just the card, resting against the edge. Still a bar and a card, so it can grow into the whole bar in one motion.
@@ -90,7 +92,9 @@ public struct Outline: Equatable, Sendable {
         if slabs.count == 2 {
             for up in [true, false] { if let b = Ball(radius: c, in: bar, and: card, up: up) { balls.append(b) } }
         }
-        let flare = Metrics.flare
+        // The bump meets the edge in a small curve, which grows with the bar into the one that hugs the gear.
+        let grown = min(1, max(0, (max(depth, depth + cardDepth) - Metrics.bump.width) / (Metrics.strip - Metrics.bump.width)))
+        let flare = 9 + (Metrics.flare - 9) * grown
         func reach(_ y: CGFloat) -> CGFloat { slabs.map { $0.reach(y) }.max() ?? 0 }
         // The curves where the shape leaves the screen edge.
         for up in [true, false] {

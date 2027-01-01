@@ -53,12 +53,15 @@ public enum Prices {
         return (spent * inputs + Double(t.output) * r.output * output) / 1_000_000
     }
 
+    /// Dollars per million tokens, before any surcharge for very long requests.
+    public static func unit(_ model: String) -> (input: Double, reused: Double, output: Double)? { table[model].map { ($0.input, $0.reused, $0.output) } }
+
     /// "claude-opus-5-6" becomes "Opus 5.6", "gpt-6.3-astra" becomes "GPT-6.3 Astra".
-    public static func name(_ model: String) -> String {
+    public static func name(_ model: String, full: Bool = false) -> String {
         var p = model.split(separator: "-").map(String.init)
         if p.first == "claude", p.count > 1 {
             p.removeFirst()
-            return p[0].capitalized + (p.count > 1 ? " " + p.dropFirst().joined(separator: ".") : "")
+            return (full ? "Claude " : "") + p[0].capitalized + (p.count > 1 ? " " + p.dropFirst().joined(separator: ".") : "")
         }
         if p.first == "gpt", p.count > 1 { return (["GPT-" + p[1]] + p.dropFirst(2).map(\.capitalized)).joined(separator: " ") }
         return String(model.prefix(40))

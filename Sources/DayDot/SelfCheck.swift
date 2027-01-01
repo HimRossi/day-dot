@@ -28,6 +28,14 @@ enum SelfCheck {
     static func run(_ step: String, _ app: AppDelegate) {
         for b in app.bars.values { b.frozen = true }
         if step == "drive" { drive(app); return }
+        // Draws itself into a file, which also works while the screen is locked.
+        if let path = ProcessInfo.processInfo.environment["DAYDOT_PICTURE"] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 11) { MainActor.assumeIsolated {
+                guard let v = app.bars.values.min(by: { $0.height < $1.height })?.panel.contentView, let r = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return }
+                v.cacheDisplay(in: v.bounds, to: r)
+                try? r.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+            } }
+        }
         if step.hasPrefix("slow-") || step.hasPrefix("stall-") { slow(step.split(separator: "-").map(String.init), app); return }
         for b in app.bars.values {
             if step == "dot" { continue }

@@ -6,7 +6,8 @@ struct SettingsView: View {
     @ObservedObject var bar: Bar
     @ObservedObject var store: Store
     @ObservedObject var costs: Costs
-    @State private var span = 1
+    @State private var span = ProcessInfo.processInfo.environment["DAYDOT_CHECK"]?.contains("month") == true ? 30 : 1
+    @State private var showPrices = false
     @State private var login = SMAppService.mainApp.status == .enabled
     @State private var loginNote: String?
 
@@ -16,18 +17,18 @@ struct SettingsView: View {
                 ForEach(Array(["Tasks", "Reminders", "Timer", "Bar", "Costs"].enumerated()), id: \.offset) { i, name in
                     Button { bar.tab = i } label: {
                         Text(name).type(15, .medium).foregroundStyle(bar.tab == i ? Ink.text : Ink.soft)
-                            .padding(.horizontal, 8).frame(height: 40).contentShape(Rectangle())
-                    }.buttonStyle(.plain).accessibilityAddTraits(bar.tab == i ? .isSelected : [])
+                            .padding(.horizontal, 8).frame(height: 30).contentShape(Rectangle())
+                    }.buttonStyle(Touch()).accessibilityAddTraits(bar.tab == i ? .isSelected : [])
                 }
-                .padding(.vertical, -6).offset(x: -8)
+                .padding(.vertical, -1).offset(x: -8)
                 Spacer()
                 Button { bar.close() } label: {
                     Image(systemName: "xmark").font(.system(size: 11, weight: .bold)).foregroundStyle(.white)
                         .frame(width: 28, height: 28).background(Circle().fill(.white.opacity(0.13)))
-                }.buttonStyle(.plain).accessibilityLabel("Close")
+                }.buttonStyle(Touch(radius: 14)).accessibilityLabel("Close")
             }
             .padding(.bottom, 12)
-            ScrollView(showsIndicators: false) {
+            ScrollViewReader { scroll in ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 0) {
                     switch bar.tab {
                     case 0: tasks
@@ -39,6 +40,16 @@ struct SettingsView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .task {
+                // For the self-check's pictures.
+                guard ProcessInfo.processInfo.environment["DAYDOT_CHECK"]?.contains("prices") == true else { return }
+                try? await _Concurrency.Task.sleep(for: .seconds(6)); showPrices = true
+            }
+            .onChange(of: showPrices) { _, open in
+                guard open else { return }
+                // Once the rows are there to scroll to.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { withAnimation(.smooth(duration: 0.35)) { scroll.scrollTo("prices", anchor: .top) } }
+            } }
             Button { bar.close() } label: {
                 Text("Done").type(14, .medium).foregroundStyle(.black)
                     .frame(maxWidth: .infinity).frame(height: 38).background(Capsule().fill(.white))
@@ -61,11 +72,15 @@ struct SettingsView: View {
     private func add(_ label: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Label(label, systemImage: "plus").type(13, .medium).frame(height: 32).contentShape(Rectangle())
-        }.buttonStyle(.plain)
+        }.buttonStyle(Touch(spread: 6))
     }
 
     private func field(_ hint: String, _ text: Binding<String>, size: CGFloat = 13.5, soft: Bool = false) -> some View {
-        TextField(hint, text: text).textFieldStyle(.plain).type(size + 0.5).foregroundStyle(soft ? Ink.soft : Ink.text)
+        TextField(hint, text: text, prompt: Text("")).textFieldStyle(.plain).type(size + 0.5).foregroundStyle(soft ? Ink.soft : Ink.text)
+            // The system draws its own hint too dim to read on black.
+            .overlay(alignment: .leading) {
+                if text.wrappedValue.isEmpty { Text(hint).type(size + 0.5).foregroundStyle(Ink.faint).allowsHitTesting(false).accessibilityHidden(true) }
+            }
     }
 
     private var line: some View { Rectangle().fill(Ink.line).frame(height: 1) }
@@ -112,7 +127,7 @@ struct SettingsView: View {
     }
 
     @ViewBuilder private var reminders: some View {
-        heading("Every day")
+        heading("Every Day")
         // Kept in the order added, so rows do not jump while a time is being changed.
         ForEach(store.day.reminders) { r in
             HStack(spacing: 8) {
@@ -156,44 +171,84 @@ struct SettingsView: View {
             .type(12.5).foregroundStyle(Ink.soft).fixedSize(horizontal: false, vertical: true).padding(.top, 12)
     }
 
+    /// One dark track with the current choice lit, so the white button stays the only white one.
     private func choice<T: Hashable>(_ all: [(T, String)], _ now: T, _ pick: @escaping (T) -> Void) -> some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 2) {
             ForEach(all, id: \.0) { v, name in
                 Button { pick(v) } label: {
-                    Text(name).type(13, .medium).foregroundStyle(now == v ? .black : .white)
+                    Text(name).type(13.5, .medium).foregroundStyle(now == v ? Ink.text : Ink.soft)
                         .frame(maxWidth: .infinity).frame(height: 32)
-                        .background(Capsule().fill(now == v ? Color.white : .white.opacity(0.13))).contentShape(Capsule())
-                }.buttonStyle(.plain).accessibilityAddTraits(now == v ? .isSelected : [])
+                        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(.white.opacity(now == v ? 0.2 : 0)))
+                        .contentShape(Rectangle())
+                }.buttonStyle(Touch(radius: 9)).accessibilityAddTraits(now == v ? .isSelected : [])
             }
         }
+        .padding(2)
+        .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(.white.opacity(0.07)))
     }
 
     @ViewBuilder private var spending: some View {
-        let list = costs.models(span)
-        choice([(1, "Today"), (7, "7 Days"), (30, "30 Days")], span) { span = $0 }.padding(.bottom, 14)
-        cost("Model", "Tokens", "Cost").foregroundStyle(Ink.soft)
+        let list = costs.models(span), total = costs.spent(span)
+        choice([(1, "Today"), (7, "Last 7 Days"), (30, "Last 30 Days")], span) { span = $0 }.padding(.bottom, 12)
+        cost("Model", ["Share", "Tokens", "Spent"]).foregroundStyle(Ink.soft)
         if costs.ready, list.isEmpty { Text("Nothing used in this time").type(14).foregroundStyle(Ink.soft).padding(.vertical, 12) }
-        ForEach(list, id: \.model) { m, s in
-            cost(Prices.name(m), Prices.count(s.tokens.total), Prices.cost(m, Tokens()) == nil ? "No price" : Prices.money(s.cost), logo: Costs.service(m))
+        // Few enough rows that the total is always in view.
+        let few = list.count > 6 ? Array(list.prefix(5)) : list, rest = list.dropFirst(few.count)
+        ForEach(few, id: \.model) { m, s in
+            cost(Prices.name(m, full: true), [Self.share(s.cost, total), Prices.count(s.tokens.total), Prices.unit(m) == nil ? "No price" : Prices.money(s.cost)], logo: Costs.service(m))
         }
-        line.padding(.top, 6)
-        cost("Total", Prices.count(list.reduce(0) { $0 + $1.spent.tokens.total }), Prices.money(costs.spent(span))).padding(.vertical, 4)
+        if !rest.isEmpty {
+            let small = rest.reduce(0) { $0 + $1.spent.cost }
+            cost("\(rest.count) others", [Self.share(small, total), Prices.count(rest.reduce(0) { $0 + $1.spent.tokens.total }), Prices.money(small)], plain: true)
+        }
+        line.padding(.vertical, 8)
+        HStack(alignment: .firstTextBaseline, spacing: 0) {
+            Text("Total").type(17)
+            Spacer(minLength: 0)
+            Text(Prices.count(list.reduce(0) { $0 + $1.spent.tokens.total })).type(17).foregroundStyle(Ink.soft)
+            Text(Prices.money(total)).type(17, .medium).lineLimit(1).minimumScaleFactor(0.6).frame(width: 68, alignment: .trailing)
+        }.monospacedDigit().accessibilityElement(children: .combine).padding(.bottom, 8)
         if !costs.ready { Text("Still adding up. The first time takes a minute or two.").type(12.5).foregroundStyle(Ink.amber).padding(.bottom, 4) }
-        Text("What this use would cost at the published pay-per-use prices. If you pay for a plan, this is not your bill.")
+        Text("An estimate at the published pay-per-use prices. If you pay for a plan, this is not your bill.")
             .type(12.5).foregroundStyle(Ink.soft).fixedSize(horizontal: false, vertical: true)
-        heading("Show on the Ring").padding(.top, 18)
-        choice([(false, "Limit Used"), (true, "Cost Today")], store.day.ringCost ?? false) { store.day.ringCost = $0 ? true : nil }
+        line.padding(.top, 12)
+        Button { withAnimation(.smooth(duration: 0.25)) { showPrices.toggle() } } label: {
+            HStack(spacing: 9) {
+                Image(systemName: "play.fill").font(.system(size: 9)).rotationEffect(.degrees(showPrices ? 90 : 0))
+                Text("Prices per Million Tokens").type(14)
+                Spacer()
+            }.frame(height: 40).contentShape(Rectangle())
+        }.buttonStyle(Touch(spread: 6)).id("prices").accessibilityValue(showPrices ? "Open" : "Closed")
+        if showPrices {
+            VStack(spacing: 0) {
+                cost("Model", ["Input", "Reused", "Output"]).foregroundStyle(Ink.soft)
+                ForEach(list, id: \.model) { m, _ in
+                    let u = Prices.unit(m)
+                    cost(Prices.name(m, full: true), [u?.input, u?.reused, u?.output].map { $0.map { Prices.money($0) } ?? "None" }, logo: Costs.service(m))
+                }
+            }.padding(.bottom, 8).transition(.opacity)
+        }
+        line
+        heading("Show on the Ring").padding(.top, 16)
+        choice([(false, "Limit Used"), (true, "Spent Today")], store.day.ringCost ?? false) { store.day.ringCost = $0 ? true : nil }
     }
 
-    private func cost(_ name: String, _ tokens: String, _ money: String, logo: String? = nil) -> some View {
-        HStack(spacing: 8) {
-            if let logo, let image = Logo.image(logo) { Logo(image: image, size: 14) }
-            Text(name).lineLimit(1)
+    static func share(_ part: Double, _ all: Double) -> String {
+        guard all > 0, part > 0 else { return "0%" }
+        let p = part / all * 100
+        return p < 1 ? "<1%" : "\(Int(p.rounded()))%"
+    }
+
+    private func cost(_ name: String, _ values: [String], logo: String? = nil, plain: Bool = false) -> some View {
+        HStack(spacing: 0) {
+            if let logo, let image = Logo.image(logo) { Logo(image: image, size: 16, tint: Ink.service(logo)).padding(.trailing, 8) } else if plain { Spacer().frame(width: 24) }
+            Text(name).lineLimit(1).minimumScaleFactor(0.85)
             Spacer(minLength: 4)
-            Text(tokens).monospacedDigit().foregroundStyle(Ink.soft).frame(width: 64, alignment: .trailing)
-            Text(money).monospacedDigit().frame(width: 76, alignment: .trailing)
+            ForEach(Array(zip(values, [48.0, 62, 68]).enumerated()), id: \.offset) { i, v in
+                Text(v.0).monospacedDigit().lineLimit(1).foregroundStyle((logo != nil || plain) && i == 2 ? Ink.text : Ink.soft).frame(width: v.1, alignment: .trailing)
+            }
         }
-        .type(14).frame(height: 30).accessibilityElement(children: .combine)
+        .type(14).frame(height: 32).accessibilityElement(children: .combine)
     }
 
     private func toggle(_ name: String, _ on: Binding<Bool>, locked: Bool = false) -> some View {
@@ -226,11 +281,11 @@ struct SettingsView: View {
             line
         }
         toggle("Open When I Log In", Binding(get: { login }, set: setLogin)).padding(.top, 14)
-        if let loginNote { Text(loginNote).type(12.5).foregroundStyle(Ink.coral) }
+        if let loginNote { Text(loginNote).type(12.5).foregroundStyle(Ink.amber) }
         line
         Button { NSApp.terminate(nil) } label: {
-            Text("Quit Day Dot").type(14).foregroundStyle(Ink.coral).frame(height: 38).contentShape(Rectangle())
-        }.buttonStyle(.plain)
+            Text("Quit Day Dot").type(14).frame(height: 38).contentShape(Rectangle())
+        }.buttonStyle(Touch(spread: 6))
     }
 
     private func setLogin(_ on: Bool) {

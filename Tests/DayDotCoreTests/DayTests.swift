@@ -256,6 +256,8 @@ final class DayTests: XCTestCase {
                 XCTAssertEqual(box.minX, 430 - Metrics.strip - Metrics.card, accuracy: 0.01)
             } }
         } }
-        XCTAssertLessThan(Outline.closed(middle: 300).path(width: 430, right: false).boundingBox.width, 0.1)
+        let rest = Outline.closed(middle: 300).path(width: 430, right: false).boundingBox
+        XCTAssertEqual(rest.width, Metrics.bump.width, accuracy: 0.01)
+        XCTAssertEqual(rest.midY, 300, accuracy: 0.01); XCTAssertLessThan(rest.height, 60)
     }
 }

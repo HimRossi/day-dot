@@ -3,10 +3,10 @@ import DayDotCore
 
 enum Ink {
     /// Finished, always.
-    static let green = Color(red: 0.22, green: 0.85, blue: 0.42)
-    static let violet = Color(red: 0.69, green: 0.57, blue: 0.97)
-    static let coral = Color(red: 0.95, green: 0.42, blue: 0.49)
-    /// A reminder is waiting.
+    static let green = Color(red: 0.2, green: 0.95, blue: 0.56)
+    /// Each AI has its own colour and nothing else uses it.
+    static func service(_ name: String?) -> Color { name == "Claude" ? Color(red: 1, green: 0.38, blue: 0.47) : Color(red: 0.69, green: 0.52, blue: 1) }
+    /// Needs you: a reminder is waiting, a limit is nearly used up, something went wrong.
     static let amber = Color(red: 1, green: 0.72, blue: 0.3)
     static let text = Color.white
     /// Running timer.
@@ -33,6 +33,8 @@ enum Slot: Int, CaseIterable {
     var title: String { ["Now Playing", "Focus Timer", "Top 3", "Quick Tasks", "Reminders", "AI Usage"][rawValue] }
     /// Saved with a pin, so the order can change later.
     var key: String { String(describing: self) }
+    /// The colour of its ring.
+    var color: Color { self == .music ? .white : self == .timer ? Ink.blue : Ink.green }
     init?(key: String) { guard let s = Self.allCases.first(where: { $0.key == key }) else { return nil }; self = s }
 }
 
@@ -82,19 +84,18 @@ struct PieceView: View {
     /// While the timer runs, an arc around it shows how far along it is.
     private var dot: some View {
         ZStack {
-            Circle().fill(store.due ? Ink.amber : .white).frame(width: store.due ? 11 : 9, height: store.due ? 11 : 9)
+            Circle().fill(store.due ? Ink.amber : .white).frame(width: store.due ? 10 : 9, height: store.due ? 10 : 9)
             if timer.state.running && !bar.isOpen {
                 TimelineView(.periodic(from: .now, by: 5)) { t in
                     ZStack {
-                        Circle().stroke(.black.opacity(0.45), lineWidth: 2.5)
+                        Circle().stroke(Ink.track, lineWidth: 2)
                         Circle().trim(from: 0, to: max(0.03, timer.state.share(t.date)))
-                            .stroke(timer.state.phase == .focus ? Ink.blue : .white, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                            .stroke(timer.state.phase == .focus ? Ink.blue : .white, style: StrokeStyle(lineWidth: 2, lineCap: .round))
                             .rotationEffect(.degrees(-90))
-                    }.frame(width: 17, height: 17)
+                    }.frame(width: 15, height: 15)
                 }
             }
         }
-        .shadow(color: .black.opacity(0.55), radius: 2.5)
         .accessibilityHidden(bar.isOpen)
         .accessibilityLabel(store.due ? "Day Dot, a reminder is due" : "Day Dot")
     }
@@ -131,9 +132,9 @@ struct PieceView: View {
         case .reminders: progress(s, store.day.reminders.map(\.done), "bell.fill", waiting: store.due)
         case .ai:
             let p = usage.highest
-            Ring(share: (p ?? 0) / 100, color: (p ?? 0) >= 75 ? Ink.coral : Ink.violet, icon: "sparkles", logo: usage.highestName.flatMap(Logo.image), label: store.day.ringCost == true && costs.ready ? Prices.money(costs.spent(1), short: true) : p.map { "\(Int($0.rounded()))%" } ?? "AI")
+            Ring(share: (p ?? 0) / 100, color: Ink.service(usage.highestName), icon: "sparkles", logo: usage.highestName.flatMap(Logo.image), label: store.day.ringCost == true && costs.ready ? Prices.money(costs.spent(1), short: true) : p.map { "\(Int($0.rounded()))%" } ?? "AI", tint: (p ?? 0) >= 75 ? Ink.amber : .white)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("AI usage, \(Int(p ?? 0)) percent")
+                .accessibilityLabel("AI usage, \(Int(p ?? 0)) percent" + (store.day.ringCost == true && costs.ready ? ", \(Prices.money(costs.spent(1))) today" : ""))
         }
     }
 
@@ -164,7 +165,7 @@ struct PieceView: View {
             .frame(width: Metrics.gear * 2, height: Metrics.gear * 2)
             .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(Touch(radius: Metrics.gear))
         .accessibilityHidden(!bar.full)
         .accessibilityLabel("Settings")
     }
@@ -178,11 +179,12 @@ extension FocusTimer {
     static func clock(_ s: TimeInterval) -> String { let n = Int(s.rounded(.up)); return String(format: "%d:%02d", n / 60, n % 60) }
 }
 
-/// A company's mark, in plain white so it sits with the other icons.
+/// A company's mark: white inside a ring, in its own colour beside its name.
 struct Logo: View {
     let image: NSImage
     let size: CGFloat
-    var body: some View { Image(nsImage: image).renderingMode(.template).resizable().scaledToFit().frame(width: size, height: size).foregroundStyle(.white) }
+    var tint: Color = .white
+    var body: some View { Image(nsImage: image).renderingMode(.template).resizable().scaledToFit().frame(width: size, height: size).foregroundStyle(tint) }
 
     private static var cache: [String: NSImage] = [:]
     static func image(_ name: String) -> NSImage? {
@@ -205,7 +207,7 @@ struct Touch: ButtonStyle {
         @State private var over = false
         var body: some View {
             c.label
-                .background(RoundedRectangle(cornerRadius: radius, style: .continuous).fill(.white.opacity(c.isPressed ? 0.2 : over ? 0.1 : 0)).padding(.horizontal, -spread))
+                .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).fill(.white.opacity(c.isPressed ? 0.2 : over ? 0.1 : 0)).padding(.horizontal, -spread).allowsHitTesting(false))
                 .onHover { over = $0 }
                 .animation(.easeOut(duration: 0.12), value: over)
         }
@@ -239,7 +241,7 @@ struct Ring: View {
                         .rotationEffect(.degrees(-90))
                         .animation(.spring(response: 0.5, dampingFraction: 0.85), value: share)
                 }
-                if let logo { Logo(image: logo, size: 17) } else {
+                if let logo { Logo(image: logo, size: 17, tint: tint) } else {
                     Image(systemName: icon).font(.system(size: 14.5, weight: .semibold)).foregroundStyle(tint)
                         .contentTransition(.symbolEffect(.replace))
                 }

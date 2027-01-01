@@ -19,7 +19,7 @@ struct CardView: View {
                 Text(slot.title).type(16, .medium)
                 Spacer()
                 if canAdd { icon("plus", "Add") { bar.startAdding() } }
-                icon(pinned ? "pin.fill" : "pin", pinned ? "Unpin" : "Pin to This Screen", tint: pinned ? .white : Ink.soft) { bar.togglePin(slot) }
+                icon(pinned ? "pin.fill" : "pin", pinned ? "Unpin" : "Pin to This Screen", tint: !pinned ? Ink.soft : slot == .ai ? Ink.service(usage.highestName) : slot.color) { bar.togglePin(slot) }
             }
             .frame(height: 28)
             .padding(.bottom, 4)
@@ -32,7 +32,7 @@ struct CardView: View {
             case .ai: ai
             }
             if adding { addField }
-            if let problem = store.problem { Text(problem).type(12).foregroundStyle(Ink.coral).padding(.top, 6) }
+            if let problem = store.problem { Text(problem).type(12).foregroundStyle(Ink.amber).padding(.top, 6) }
         }
         .foregroundStyle(Ink.text)
         .padding(.leading, bar.right ? 20 : 8)
@@ -129,13 +129,13 @@ struct CardView: View {
         ForEach(Array(list.enumerated()), id: \.element.id) { i, s in
             if i > 0 { Rectangle().fill(Ink.line).frame(height: 1).padding(.trailing, bar.right ? 12 : 0).padding(.vertical, 11) }
             HStack(spacing: 7) {
-                if let logo = Logo.image(s.id) { Logo(image: logo, size: 14) }
+                if let logo = Logo.image(s.id) { Logo(image: logo, size: 15, tint: Ink.service(s.id)) }
                 Text(s.id).type(14.5)
             }.padding(.top, 2)
             HStack(alignment: .top, spacing: 0) {
                 ForEach(Array(s.windows.prefix(3).enumerated()), id: \.offset) { _, w in
                     VStack(alignment: .leading, spacing: 0) {
-                        Text("\(Int(w.percent.rounded()))%").type(23).monospacedDigit().foregroundStyle(w.percent >= 75 ? Ink.coral : .white)
+                        Text("\(Int(w.percent.rounded()))%").type(23).monospacedDigit().foregroundStyle(w.percent >= 75 ? Ink.amber : .white)
                         Text(w.label).type(12.5).foregroundStyle(Ink.soft).lineLimit(1)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -148,7 +148,7 @@ struct CardView: View {
         }
         if !costs.models(Ledger.days).isEmpty {
             Rectangle().fill(Ink.line).frame(height: 1).padding(.trailing, bar.right ? 12 : 0).padding(.vertical, 11)
-            Text(costs.ready ? "Token cost" : "Token cost, adding up").type(14.5).padding(.top, 2)
+            Text(costs.ready ? "Token Cost" : "Token Cost, adding up").type(14.5).padding(.top, 2)
             HStack(alignment: .top, spacing: 0) {
                 ForEach([(1, "Today"), (7, "7 days"), (30, "30 days")], id: \.0) { n, label in
                     VStack(alignment: .leading, spacing: 0) {
@@ -190,8 +190,8 @@ struct CardView: View {
         let hidden = store.day.quick.count - shown.count
         if hidden > 0 {
             Button { bar.showSettings(true) } label: {
-                Text("\(hidden) more").type(13).foregroundStyle(Ink.soft).padding(.leading, 28).frame(height: 24)
-            }.buttonStyle(.plain)
+                Text("\(hidden) more").type(13).foregroundStyle(Ink.soft).padding(.leading, 28).padding(.trailing, 8).frame(height: 24)
+            }.buttonStyle(Touch(spread: 6))
         }
     }
 

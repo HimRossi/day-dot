@@ -1,6 +1,6 @@
 # Day Dot
 
-A small white dot on the edge of every screen of your Mac. Move to it and it opens into your day.
+A small white dot in a black bump on the edge of every screen of your Mac. Move to it and it opens into your day.
 
 ![Day Dot](docs/day-dot.png)
 
