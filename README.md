@@ -45,12 +45,6 @@ Found a security problem? Please use "Report a vulnerability" under the Security
 
 `swift test` runs the tests. `DAYDOT_DIR=$(mktemp -d) DAYDOT_CHECK=drive "build/Day Dot.app/Contents/MacOS/DayDot"` checks the real app with a pretend pointer. It takes the keyboard for a moment, so run it while nobody is typing.
 
-## Credits
-
-- The idea: [FocusBar](https://github.com/liamthomas9000/focusbar-oss) (MIT).
-- How to read now playing and the Claude limits: [Vorssaint](https://github.com/vorssaint/vorssaint-utils) (GPL-3.0). Day Dot's own versions follow its approach closely, so Day Dot uses the same licence.
-- The look: inspired by a concept by Benjamin Zehrfeldt.
-- Design checked with [apple-design-skill](https://github.com/dickwu/apple-design-skill).
-- Logos from [Simple Icons](https://simpleicons.org). Claude is a trademark of Anthropic, Codex and the OpenAI logo of OpenAI, Spotify of Spotify. Day Dot is not connected to any of them.
+Made by [HimRossi](https://github.com/HimRossi).
 
 Licensed under the [GNU GPL, version 3](LICENSE).

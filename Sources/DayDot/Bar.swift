@@ -27,6 +27,9 @@ final class Bar: ObservableObject {
     private(set) var frame: NSRect
     let shared: Shared
     let panel: BarPanel
+    private(set) var stage: Stage?
+    var full: Bool { isOpen && !compact }
+    var dragging: Bool { dragFraction != nil }
     private var store: Store { shared.store }
 
     @Published private(set) var isOpen = false
@@ -76,7 +79,8 @@ final class Bar: ObservableObject {
         if pinned != nil || stay {
             isOpen = true; compact = !stay; card = pinned; resting = stay
         }
-        panel.contentView = FirstClickHost(rootView: BarView(bar: self, store: shared.store, player: shared.player, usage: shared.usage, timer: shared.timer))
+        stage = Stage(bar: self)
+        panel.contentView = stage
         place()
         panel.orderFrontRegardless()
         settle()
@@ -88,6 +92,7 @@ final class Bar: ObservableObject {
         isOpen = false
         settle()
         panel.close()
+        panel.contentView = nil; stage = nil
     }
 
     // MARK: Placement
@@ -136,6 +141,7 @@ final class Bar: ObservableObject {
     private func place() {
         let w = Metrics.window
         panel.setFrame(NSRect(x: right ? frame.maxX - w : frame.minX, y: frame.minY, width: w, height: frame.height), display: true)
+        stage?.follow()
     }
 
     // MARK: Shape

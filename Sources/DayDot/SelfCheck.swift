@@ -6,45 +6,7 @@ import DayDotCore
 /// inside the app's own window, without touching the user's pointer.
 @MainActor
 enum SelfCheck {
-    /// The window draws itself into a file, which also works when the screen cannot be captured.
-    private static func picture(_ b: Bar, _ name: String) {
-        guard let v = b.panel.contentView, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds),
-              let folder = ProcessInfo.processInfo.environment["DAYDOT_DIR"] else { return }
-        v.cacheDisplay(in: v.bounds, to: rep)
-        try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: folder).appendingPathComponent("slow-\(name).png"))
-    }
-
-    /// Clicks along the tab row, then down the switches of the Bar page.
-    private static func tabs(_ app: AppDelegate) {
-        setvbuf(stdout, nil, _IOLBF, 0)
-        _Concurrency.Task { @MainActor in
-            func wait(_ s: Double) async { try? await _Concurrency.Task.sleep(nanoseconds: UInt64(s * 1e9)) }
-            await wait(1)
-            for b in app.bars.values {
-                print("-- \(Int(b.height))")
-                b.open(); await wait(0.5); b.showSettings(true); await wait(0.7)
-                let top = b.outline.top, left = Metrics.settings.width
-                var seen: [String] = []
-                for x in stride(from: CGFloat(20), to: 300, by: 10) {
-                    b.tab = -1; click(b, depth: left - x, y: top + 34); await wait(0.03)
-                    seen.append("\(Int(x)):\(b.tab < 0 ? "-" : String(b.tab))")
-                }
-                print(seen.joined(separator: " "), b.settings)
-                b.tab = 3; await wait(0.5)
-                picture(b, "tab3-\(Int(b.height))")
-                // Left / Right is skipped; the switches stop above the login one.
-                for y in stride(from: CGFloat(150), to: 400, by: 10) {
-                    let was = b.placement; click(b, depth: 37, y: top + y); await wait(0.1)
-                    let now = b.placement
-                    print(Int(y), was == now ? "-" : "stay \(now.stay ?? false) hidden \(now.hidden ?? [])", b.settings)
-                }
-                picture(b, "tab3b-\(Int(b.height))")
-            }
-            NSApp.terminate(nil)
-        }
-    }
-
-    /// "slow-card0-card1" goes from one state to the next over about ten seconds.
+    /// "slow-card0-card1" goes from one state to the next over about ten seconds; "stall-" also freezes the app meanwhile.
     private static func slow(_ parts: [String], _ app: AppDelegate) {
         func go(_ b: Bar, _ to: String) {
             let n = Int(to.suffix(1)) ?? 0
@@ -58,17 +20,15 @@ enum SelfCheck {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { MainActor.assumeIsolated {
             Bar.pace = 24
             for b in app.bars.values { go(b, parts[2]) }
-            _Concurrency.Task { @MainActor in
-                for i in 0..<7 { for b in app.bars.values { picture(b, "\(Int(b.height))-\(i)") }; try? await _Concurrency.Task.sleep(nanoseconds: 600_000_000) }
-            }
+            // The app freezes completely just after the movement starts. The movement should not notice.
+            if parts[0] == "stall" { DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { Thread.sleep(forTimeInterval: 8) } }
         } }
     }
 
     static func run(_ step: String, _ app: AppDelegate) {
         for b in app.bars.values { b.frozen = true }
         if step == "drive" { drive(app); return }
-        if step == "tabs" { tabs(app); return }
-        if step.hasPrefix("slow-") { slow(step.split(separator: "-").map(String.init), app); return }
+        if step.hasPrefix("slow-") || step.hasPrefix("stall-") { slow(step.split(separator: "-").map(String.init), app); return }
         for b in app.bars.values {
             if step == "dot" { continue }
             b.open()
@@ -174,6 +134,18 @@ enum SelfCheck {
                 app.store.day.quick.append(DayDotCore.Task(" "))
                 b.close(); await wait(0.5)
                 check("unnamed rows are dropped", !app.store.day.quick.contains { $0.title == " " })
+                b.open(); b.show(.music); await wait(0.9)
+                b.show(.ai); let t = CACurrentMediaTime(); b.stage?.follow()
+                print(String(format: "     planning a movement takes %.1f ms", (CACurrentMediaTime() - t) * 1000))
+                b.show(.timer); b.stage?.follow(); await wait(0.1); b.show(.quick); await wait(0.9)
+                check("changing course midway still arrives", b.stage?.settled == true)
+                let height = b.placement.height
+                b.drag(); await wait(0.1); b.drag(); await wait(0.9)
+                check("everything follows a drag", b.stage?.settled == true && b.card == nil)
+                b.drop(); await wait(0.3)
+                app.store.day.screens[b.screenID]?.height = height; app.store.day.screens[b.screenID]?.right = true
+                b.close(); await wait(0.9)
+                check("and comes to rest", b.stage?.settled == true)
                 let was = b.right; b.setRight(!was); await wait(0.1)
                 check("moves to the other side", was ? b.panel.frame.minX == b.frame.minX : b.panel.frame.maxX == b.frame.maxX)
                 b.setRight(was)
@@ -210,15 +182,6 @@ enum SelfCheck {
                 check("it can show itself", b.isOpen && b.card == .timer)
                 b.close()
             }
-            for b in all {
-                b.open(); b.show(.music); await wait(0.7)
-                for s in [Slot.timer, .top, .ai, .music] {
-                    Frames.start(); b.show(s); await wait(0.55)
-                    print("     motion to \(s.key): " + Frames.report())
-                }
-                b.showSettings(true); await wait(0.5); b.showSettings(false); await wait(0.5)
-                b.close(); await wait(0.5)
-            }
             check("both logos load", Logo.image("Claude") != nil && Logo.image("Codex") != nil)
             check("AI usage was read", !app.shared.usage.current.isEmpty)
             print("     " + app.shared.usage.current.map { s in s.id + " " + s.windows.map { "\($0.label) \(Int($0.percent))%" }.joined(separator: ", ") }.joined(separator: "; "))
@@ -237,18 +200,5 @@ enum SelfCheck {
             fflush(stdout)
             exit(failed == 0 ? 0 : 1)
         }
-    }
-}
-
-/// Counts drawn frames while the shape moves, for the self-check.
-enum Frames {
-    nonisolated(unsafe) private static var times: [Double]?
-    static func start() { times = [] }
-    static func note() { times?.append(CACurrentMediaTime()) }
-    static func report() -> String {
-        // The shape is drawn and also used as a mask, so calls come in pairs.
-        let t = (times ?? []).sorted(), gaps = zip(t.dropFirst(), t).map { $0 - $1 }.filter { $0 > 0.002 }
-        times = nil
-        return "\(gaps.count + 1) frames, longest gap \(Int((gaps.max() ?? 0) * 1000)) ms"
     }
 }

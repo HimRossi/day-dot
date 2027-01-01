@@ -36,69 +36,47 @@ enum Slot: Int, CaseIterable {
     init?(key: String) { guard let s = Self.allCases.first(where: { $0.key == key }) else { return nil }; self = s }
 }
 
-struct BlackShape: Shape {
-    var o: Outline
-    var right: Bool
-    typealias P = AnimatablePair<CGFloat, CGFloat>
-    var animatableData: AnimatablePair<P, AnimatablePair<P, P>> {
-        get { .init(.init(o.depth, o.top), .init(.init(o.bottom, o.cardDepth), .init(o.cardTop, o.cardBottom))) }
-        set {
-            o = Outline(depth: max(0, newValue.first.first), top: newValue.first.second,
-                        bottom: newValue.second.first.first, cardDepth: max(0, newValue.second.first.second),
-                        cardTop: newValue.second.second.first, cardBottom: newValue.second.second.second)
-        }
-    }
-    func path(in r: CGRect) -> Path {
-        Frames.note()
-        return Path(o.path(width: r.width, right: right))
-    }
-}
+enum Piece { case strip, card(Slot), settings, gear, dot }
 
-struct BarView: View {
+/// The contents of one piece. Where it sits and how it moves is the stage's business.
+struct PieceView: View {
+    let piece: Piece
     @ObservedObject var bar: Bar
     @ObservedObject var store: Store
     @ObservedObject var player: Player
     @ObservedObject var usage: Usage
     @ObservedObject var timer: FocusTimer
-
-    private func x(_ depth: CGFloat) -> CGFloat { bar.right ? Metrics.window - depth : depth }
+    /// Settings stay a moment longer than they are open, so they can fade.
+    @State private var lingering = false
 
     var body: some View {
-        let o = bar.outline
-        let shape = BlackShape(o: o, right: bar.right)
-        ZStack(alignment: .topLeading) {
-            shape.fill(.black).shadow(color: .black.opacity(bar.isOpen ? 0.28 : 0), radius: 14)
-            ZStack(alignment: .topLeading) {
-                if bar.isOpen {
-                    strip.opacity(full && !bar.settings ? 1 : 0)
-                        .animation(.smooth(duration: (bar.settings ? 0.14 : 0.3) * Bar.pace), value: bar.settings)
-                        .offset(x: full ? 0 : (bar.right ? 30 : -30)).allowsHitTesting(full && !bar.settings)
+        Group {
+            switch piece {
+            case .strip: strip.accessibilityHidden(!bar.full || bar.settings)
+            case .card(let s): card(s)
+            case .settings:
+                ZStack {
+                    if bar.settings || lingering { SettingsView(bar: bar, store: store) }
                 }
-                cards(o)
-                if bar.settings {
-                    SettingsView(bar: bar, store: store)
-                        .frame(width: Metrics.settings.width, height: Metrics.settings.height)
-                        .position(x: x(Metrics.settings.width / 2), y: o.top + Metrics.settings.height / 2)
-                        .transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.2 * Bar.pace).delay(0.16 * Bar.pace)),
-                                                removal: .opacity.animation(.easeOut(duration: 0.1 * Bar.pace))))
+                .frame(width: Metrics.settings.width, height: Metrics.settings.height)
+                .accessibilityHidden(!bar.settings)
+                .onChange(of: bar.settings) { _, on in
+                    lingering = true
+                    if !on { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5 * Bar.pace) { if !bar.settings { lingering = false } } }
                 }
+            case .gear:
+                gear
+                    .onReceive(store.$day) { timer.set($0.timer ?? TimerLengths()) }
+                    .onReceive(store.$now) { _ in if bar.isOpen, bar.pinned == .ai || bar.slots.contains(.ai) { usage.refresh() } }
+            case .dot: dot.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .mask(shape)
-            gear(o)
-            dot(o)
         }
-        .frame(width: Metrics.window, height: bar.height)
         .environment(\.colorScheme, .dark)
         .onExitCommand { bar.close() }
-        .onReceive(store.$day) { timer.set($0.timer ?? TimerLengths()) }
-        .onReceive(store.$now) { _ in if bar.isOpen, bar.pinned == .ai || bar.slots.contains(.ai) { usage.refresh() } }
     }
 
-    private var full: Bool { bar.isOpen && !bar.compact }
-
     /// While the timer runs, an arc around it shows how far along it is.
-    private func dot(_ o: Outline) -> some View {
+    private var dot: some View {
         ZStack {
             Circle().fill(store.due ? Ink.amber : .white).frame(width: store.due ? 11 : 9, height: store.due ? 11 : 9)
             if timer.state.running && !bar.isOpen {
@@ -113,10 +91,7 @@ struct BarView: View {
             }
         }
         .shadow(color: .black.opacity(0.55), radius: 2.5)
-        .scaleEffect(bar.isOpen ? 0.2 : 1)
-        .opacity(bar.isOpen ? 0 : 1)
-        .position(x: x(11), y: bar.middle)
-        .allowsHitTesting(false)
+        .accessibilityHidden(bar.isOpen)
         .accessibilityLabel(store.due ? "Day Dot, a reminder is due" : "Day Dot")
     }
 
@@ -124,21 +99,20 @@ struct BarView: View {
         ZStack {
             Color.black.opacity(0.001)
                 .frame(width: Metrics.strip, height: Metrics.stripHeight(bar.slots.count))
-                .position(x: x(Metrics.strip / 2), y: bar.middle)
+                .position(x: Metrics.strip / 2, y: bar.middle)
             ForEach(bar.slots, id: \.self) { s in
-                ring(s).position(x: x(Metrics.strip / 2), y: bar.ringY(s))
+                ring(s).position(x: Metrics.strip / 2, y: bar.ringY(s))
             }
         }
-        .contentShape(Rectangle().path(in: CGRect(x: x(Metrics.strip / 2) - Metrics.strip / 2, y: bar.middle - Metrics.stripHeight(bar.slots.count) / 2,
+        .contentShape(Rectangle().path(in: CGRect(x: 0, y: bar.middle - Metrics.stripHeight(bar.slots.count) / 2,
                                                   width: Metrics.strip, height: Metrics.stripHeight(bar.slots.count))))
         .gesture(DragGesture(minimumDistance: 6, coordinateSpace: .global).onChanged { _ in bar.drag() }.onEnded { _ in bar.drop() })
-        .transition(.opacity)
     }
 
     @ViewBuilder private func ring(_ s: Slot) -> some View {
         switch s {
         case .music:
-            TimelineView(.periodic(from: .now, by: 1)) { t in
+            TimelineView(.periodic(from: .now, by: bar.full ? 1 : 3600)) { t in
                 let song = player.song, at = song?.position(t.date) ?? 0
                 Ring(share: song.map { $0.duration > 0 ? at / $0.duration : 0 } ?? 0, color: .white,
                      icon: song?.playing == true ? "pause.fill" : "play.fill", label: song == nil ? "Music" : Player.time(at))
@@ -149,7 +123,7 @@ struct BarView: View {
             .accessibilityAddTraits(.isButton)
             .accessibilityLabel(player.song?.playing == true ? "Pause" : "Play")
         case .timer:
-            TimelineView(.periodic(from: .now, by: 1)) { t in
+            TimelineView(.periodic(from: .now, by: bar.full ? 1 : 3600)) { t in
                 Ring(share: timer.state.share(t.date), color: timer.state.phase == .focus ? Ink.blue : .white,
                      icon: timer.state.running ? "pause.fill" : "timer", label: FocusTimer.clock(timer.state.remaining(t.date)))
             }
@@ -177,23 +151,17 @@ struct BarView: View {
     }
 
     /// Every card is always there and travels with the shape; only the current one is visible. Nothing is swapped in or out.
-    private func cards(_ o: Outline) -> some View {
-        let edge = bar.compact ? Metrics.pinEdge : Metrics.strip
-        return ForEach(Slot.allCases, id: \.self) { s in
-            let on = bar.isOpen && !bar.settings && bar.card == s
-            CardView(slot: s, active: on, bar: bar, store: store, player: player, usage: usage, timer: timer)
-                .frame(width: Metrics.card)
-                .fixedSize(horizontal: false, vertical: true)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bar.measured(s, $0) }
-                .opacity(on ? 1 : 0)
-                .animation(.smooth(duration: (on ? 0.3 : 0.16) * Bar.pace), value: on)
-                .offset(x: bar.right ? Metrics.window - edge - Metrics.card : edge, y: o.cardTop)
-                .allowsHitTesting(on)
-                .accessibilityHidden(!on)
-        }
+    private func card(_ s: Slot) -> some View {
+        let on = bar.isOpen && !bar.settings && bar.card == s
+        return CardView(slot: s, active: on, bar: bar, store: store, player: player, usage: usage, timer: timer)
+            .frame(width: Metrics.card)
+            .fixedSize(horizontal: false, vertical: true)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bar.measured(s, $0) }
+            .frame(maxHeight: .infinity, alignment: .top)
+            .accessibilityHidden(!on)
     }
 
-    private func gear(_ o: Outline) -> some View {
+    private var gear: some View {
         Button { bar.showSettings(!bar.settings) } label: {
             ZStack {
                 Circle().fill(.black)
@@ -203,11 +171,7 @@ struct BarView: View {
             .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .scaleEffect(full ? 1 : 0.1)
-        .opacity(full ? 1 : 0)
-        .position(x: x(full ? Metrics.flare : 8), y: full ? o.bottom + Metrics.flare : bar.compact ? o.bottom : bar.middle)
-        .allowsHitTesting(full)
-        .accessibilityHidden(!full)
+        .accessibilityHidden(!bar.full)
         .accessibilityLabel("Settings")
     }
 }

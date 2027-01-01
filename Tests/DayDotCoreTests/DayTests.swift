@@ -85,6 +85,20 @@ final class DayTests: XCTestCase {
         for s in steps { XCTAssertEqual(s, steps[0], accuracy: 0.01); XCTAssertGreaterThan(s, 40) }
     }
 
+    func testGlideArrivesWithoutBounceAndCarriesOnWhenInterrupted() {
+        var g = Glide(at: [0], rate: 15)
+        g.go(to: [100], now: 0)
+        let path = stride(from: 0, through: g.length, by: 0.005).map { g.values($0)[0] }
+        XCTAssertEqual(path[0], 0); XCTAssertEqual(path.last!, 100, accuracy: 0.2)
+        XCTAssertTrue(zip(path.dropFirst(), path).allSatisfy { $0 >= $1 && $0 <= 100 })
+        // Turning back halfway: no jump in place, and no sudden change of speed.
+        let t = 0.08, before = g.values(t)[0], speed = (g.values(t)[0] - g.values(t - 0.001)[0]) / 0.001
+        g.go(to: [0], now: t)
+        XCTAssertEqual(g.values(t)[0], before, accuracy: 0.001)
+        XCTAssertEqual((g.values(t + 0.001)[0] - before) / 0.001, speed, accuracy: abs(speed) * 0.1)
+        XCTAssertEqual(g.values(t + 2)[0], 0)
+    }
+
     func testAnyNumberOfRingsFits() {
         for rings in 1...Metrics.rings { for h in [800.0, 967, 1620] { for f in [0.0, 0.5, 1] {
             let m = Outline.middle(f, height: h, rings: rings)
