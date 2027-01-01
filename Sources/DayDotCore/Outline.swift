@@ -65,12 +65,13 @@ public struct Outline: Equatable, Sendable {
         return Outline(depth: Metrics.strip, top: top, bottom: bottom, cardDepth: Metrics.card, cardTop: ct, cardBottom: ct + cardHeight)
     }
 
-    /// Settings keep the gear where it was whenever the screen has room.
-    public static func settings(middle m: CGFloat, height: CGFloat, rings: Int = Metrics.rings) -> Outline {
+    /// The bar itself widens into the panel and swallows the card where it is. The gear stays put if the screen has room.
+    public static func settings(middle m: CGFloat, height: CGFloat, rings: Int = Metrics.rings, over card: ClosedRange<CGFloat>? = nil) -> Outline {
         let size = Metrics.settings
-        let bottom = max(m + Metrics.stripHeight(rings) / 2, Metrics.topMargin + size.height)
-        return Outline(depth: Metrics.strip, top: bottom - size.height, bottom: bottom, cardDepth: size.width - Metrics.strip,
-                       cardTop: bottom - size.height, cardBottom: bottom)
+        let bottom = max(m + Metrics.stripHeight(rings) / 2, Metrics.topMargin + size.height), top = bottom - size.height
+        let from = min(max(card?.lowerBound ?? m - 30, top), bottom), to = min(max(card?.upperBound ?? m + 30, from), bottom)
+        // Aimed past the panel's edge, so the last of the card is gone before the settings appear.
+        return Outline(depth: size.width, top: top, bottom: bottom, cardDepth: -40, cardTop: from, cardBottom: to)
     }
 
     /// The deepest the shape reaches at each height, as points down the screen from the edge and back to it.

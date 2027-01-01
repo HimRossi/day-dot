@@ -8,6 +8,7 @@ A small white dot on the edge of every screen of your Mac. Move to it and it ope
 - **Focus timer.** 25 minutes, then a 5 minute break, and a long break after four. Click the ring to start or pause.
 - **Top 3, quick tasks and reminders.** Hover a ring for its list, click a row to tick it off. Green means done. The dot turns orange for an hour when a reminder is due.
 - **AI usage.** How much of your Claude Code and Codex limits you have used, and when they reset.
+- **Token cost.** What your Claude Code and Codex use on this Mac would cost at the published pay-per-use prices: today, 7 days and 30 days, per model. It is an estimate, not a bill. The ring can show today's cost instead of the limit.
 - **Pins.** Pin a card to keep it on a screen. Each screen has its own pin, side, height and choice of rings, or can keep the whole bar open.
 
 The day changes at 04:00: finished tasks leave, the rest carry over, reminders untick.
@@ -35,6 +36,7 @@ To remove it, quit, delete the app, and delete `~/Library/Application Support/Da
 - Your lists are one plain text file on your Mac, `~/Library/Application Support/Day Dot/day.json`, readable only by your user account.
 - The app makes no internet connections of its own and has no tracking.
 - For AI usage it starts the `claude` and `codex` tools you already have and asks for their limits. They go online with their own sign-in. Day Dot never reads that sign-in and sends no AI message. Hide the AI ring on every screen and they are never started.
+- For token cost it goes through the session records Claude Code and Codex keep on your Mac (`~/.claude/projects` and `~/.codex/sessions`, last 30 days) and takes only the model, the time and the token counts. It keeps the totals in `costs.plist` next to your lists, never the text of a conversation, and sends nothing. Hide the AI ring on every screen and the records are never read.
 - Now playing uses a part of macOS that Apple does not document, through a small library loaded by the Mac's own `perl`. An update to macOS could stop it working. Song names stay in memory and are never saved.
 - It needs no special permissions. It follows the pointer's position so it knows when to open, and never watches what you type in other apps.
 - The app is not sandboxed, because it has to start the tools above.

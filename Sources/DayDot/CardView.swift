@@ -8,6 +8,7 @@ struct CardView: View {
     @ObservedObject var store: Store
     @ObservedObject var player: Player
     @ObservedObject var usage: Usage
+    @ObservedObject var costs: Costs
     @ObservedObject var timer: FocusTimer
     @State private var draft = ""
     @FocusState private var typing: Bool
@@ -144,6 +145,20 @@ struct CardView: View {
             if let w = s.windows.max(by: { $0.percent < $1.percent }), let r = w.resets {
                 Text("\(w.label) resets \(Self.when(r, store.now))").type(12.5).foregroundStyle(Ink.soft).padding(.top, 7)
             }
+        }
+        if !costs.models(Ledger.days).isEmpty {
+            Rectangle().fill(Ink.line).frame(height: 1).padding(.trailing, bar.right ? 12 : 0).padding(.vertical, 11)
+            Text(costs.ready ? "Token cost" : "Token cost, adding up").type(14.5).padding(.top, 2)
+            HStack(alignment: .top, spacing: 0) {
+                ForEach([(1, "Today"), (7, "7 days"), (30, "30 days")], id: \.0) { n, label in
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(Prices.money(costs.spent(n), short: true)).type(20).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
+                        Text(label).type(12.5).foregroundStyle(Ink.soft).lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            .padding(.top, 5)
         }
     }
 

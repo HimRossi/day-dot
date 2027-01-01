@@ -7,12 +7,14 @@ final class Store: ObservableObject {
     @Published private(set) var now = Date()
     @Published private(set) var problem: String?
     private let file: DayFile
+    let folder: URL
     private var timer: Timer?
 
     init() {
         let folder = ProcessInfo.processInfo.environment["DAYDOT_DIR"].map { URL(fileURLWithPath: $0) }
             ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
                 .appendingPathComponent("Day Dot")
+        self.folder = folder
         file = DayFile(folder: folder)
         do {
             day = try file.load()

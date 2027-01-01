@@ -20,14 +20,20 @@ public struct DayFile {
     }
 
     public func save(_ day: Day) throws {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        try Files.write(encoder.encode(day), to: url)
+    }
+}
+
+public enum Files {
+    /// Written beside the real file with private access, then swapped in, so it is never readable by others.
+    public static func write(_ data: Data, to url: URL) throws {
         let fm = FileManager.default
         try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true,
                                attributes: [.posixPermissions: 0o700])
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        // Written beside the real file with private access, then swapped in, so it is never readable by others.
         let fresh = url.deletingLastPathComponent().appendingPathComponent(".day-\(UUID().uuidString)")
-        guard fm.createFile(atPath: fresh.path, contents: try encoder.encode(day), attributes: [.posixPermissions: 0o600]) else {
+        guard fm.createFile(atPath: fresh.path, contents: data, attributes: [.posixPermissions: 0o600]) else {
             throw CocoaError(.fileWriteUnknown)
         }
         guard rename(fresh.path, url.path) == 0 else {

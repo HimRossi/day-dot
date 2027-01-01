@@ -99,6 +99,70 @@ final class DayTests: XCTestCase {
         XCTAssertEqual(g.values(t + 2)[0], 0)
     }
 
+    private func reply(_ id: String, _ model: String, out: Int, at: String = "2026-12-30T12:00:00.000Z") -> [String: Any] {
+        ["type": "assistant", "timestamp": at, "requestId": "r", "message": ["id": id, "model": model, "usage": [
+            "input_tokens": 1000, "cache_creation_input_tokens": 3000, "cache_read_input_tokens": 1_000_000, "output_tokens": out,
+            "cache_creation": ["ephemeral_1h_input_tokens": 2000, "ephemeral_5m_input_tokens": 1000]] as [String: Any]] as [String: Any]]
+    }
+
+    func testEachReplyIsPricedOnceWithItsFinalLength() {
+        let utc = TimeZone(identifier: "UTC")!, today = Ledger.day("2026-12-30T00:00:00Z", zone: utc)!
+        var l = Ledger()
+        for out in [10, 10, 1000, 1000] { l.claude(reply("a", "claude-opus-5-6", out: out), today: today, zone: utc) }
+        // 1000 at $4, 1000 at $5, 2000 at $8, a million at $0.20, 1000 at $20, each per million.
+        let s = l.totals[today]!["claude-opus-5-6"]!
+        XCTAssertEqual(s.cost, 0.004 + 0.005 + 0.016 + 0.2 + 0.02, accuracy: 1e-9)
+        XCTAssertEqual(s.tokens.total, 1_005_000)
+        l.claude(reply("old", "claude-opus-5-6", out: 5, at: "2026-11-20T12:00:00Z"), today: today, zone: utc)
+        l.claude(reply("x", "claude-next-9", out: 5), today: today, zone: utc)
+        XCTAssertEqual(l.totals.count, 1)
+        XCTAssertEqual(l.totals[today]!["claude-next-9"]!.cost, 0)
+        XCTAssertNil(Prices.cost("claude-next-9", Tokens()))
+        let back = try! PropertyListDecoder().decode(Ledger.self, from: PropertyListEncoder().encode(l))
+        XCTAssertEqual(back.totals, l.totals); XCTAssertEqual(back.seen.count, l.seen.count)
+    }
+
+    func testCodexCountsReusedInputOnce() {
+        let utc = TimeZone(identifier: "UTC")!, today = Ledger.day("2026-12-30T00:00:00Z", zone: utc)!
+        var l = Ledger()
+        let u = ["input_tokens": 15086, "cached_input_tokens": 9344, "cache_write_input_tokens": 0, "output_tokens": 170]
+        l.codex(["type": "turn_context", "payload": ["model": "gpt-6.3-astra"]], file: 1, today: today, zone: utc)
+        for _ in 0..<2 {
+            l.codex(["type": "event_msg", "timestamp": "2026-12-30T12:31:27Z", "payload": ["type": "token_count", "info": ["last_token_usage": u, "total_token_usage": u]] as [String: Any]], file: 1, today: today, zone: utc)
+        }
+        XCTAssertEqual(l.totals[today]!["gpt-6.3-astra"]!.cost, (5742 * 8 + 9344 * 0.4 + 170 * 40) / 1e6, accuracy: 1e-9)
+    }
+
+    func testPricesByLengthAndNames() {
+        XCTAssertEqual(Prices.cost("claude-haiku-5-5", Tokens(input: 100_000))!, 0.01, accuracy: 1e-9)
+        XCTAssertEqual(Prices.cost("claude-haiku-5-5", Tokens(input: 200_000))!, 0.1, accuracy: 1e-9)
+        XCTAssertEqual(Prices.cost("gpt-6.3-astra", Tokens(input: 300_000, output: 1000))!, 4.86, accuracy: 1e-9)
+        XCTAssertEqual(Prices.plain("claude-haiku-4-5-20251001"), "claude-haiku-4-5"); XCTAssertEqual(Prices.plain("claude-opus-4-8[1m]"), "claude-opus-4-8")
+        XCTAssertEqual(Prices.name("claude-opus-5-6"), "Opus 5.6"); XCTAssertEqual(Prices.name("gpt-6.3-astra"), "GPT-6.3 Astra")
+        XCTAssertEqual([0.5, 12.3, 1234.6].map { Prices.money($0) }, ["$0.50", "$12.30", "$1,235"])
+        XCTAssertEqual([0.5, 12.3, 1234.6, 45000].map { Prices.money($0, short: true) }, ["$0.50", "$12", "$1.2k", "$45k"])
+    }
+
+    func testDaysFollowTheLocalClock() {
+        let madrid = TimeZone(identifier: "Europe/Madrid")!
+        for s in ["2026-12-30T22:59:59Z", "2026-12-30T23:00:00Z", "2026-07-01T21:59:00Z", "2024-02-29T22:00:00Z"] {
+            XCTAssertEqual(Ledger.day(s, zone: madrid), Ledger.day(ISO8601DateFormatter().date(from: s)!, zone: madrid), s)
+        }
+    }
+
+    func testLinesResumeAndWaitForTheEnd() throws {
+        let f = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: f) }
+        try Data("one x\nno\ntwo x\nhalf x".utf8).write(to: f)
+        var got: [String] = []
+        func go(_ from: UInt64) -> UInt64 { Lines.read(f.path, from: from, containing: ["x"]) { got.append(String(decoding: $0, as: UTF8.self)) }! }
+        let at = go(0)
+        XCTAssertEqual(got, ["one x", "two x"]); XCTAssertEqual(at, 15)
+        let h = try FileHandle(forWritingTo: f); h.seekToEndOfFile(); h.write(Data(" done\n".utf8)); try h.close()
+        _ = go(at)
+        XCTAssertEqual(got.last, "half x done"); XCTAssertEqual(got.count, 3)
+    }
+
     func testAnyNumberOfRingsFits() {
         for rings in 1...Metrics.rings { for h in [800.0, 967, 1620] { for f in [0.0, 0.5, 1] {
             let m = Outline.middle(f, height: h, rings: rings)

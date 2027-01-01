@@ -17,6 +17,7 @@ struct Shared {
     let store: Store
     let player: Player
     let usage: Usage
+    let costs: Costs
     let timer: FocusTimer
 }
 
@@ -49,6 +50,8 @@ final class Bar: ObservableObject {
     private var opening: DispatchWorkItem?
     private static let unplaced = CGPoint(x: -1, y: -1)
     private var settingsRings = Metrics.rings
+    /// Where the card was when settings opened. The widening bar swallows it there.
+    private var settingsCard: ClosedRange<CGFloat>?
     private var held: CGPoint?
     private var heldUntil = Date.distantPast
     private var peekUntil = Date.distantPast
@@ -150,7 +153,7 @@ final class Bar: ObservableObject {
         if !isOpen { return .closed(middle: middle) }
         if settings {
             // Sized when it opened, so it does not move while rings are switched on and off.
-            return .settings(middle: Outline.middle(placement.height, height: height, rings: settingsRings), height: height, rings: settingsRings)
+            return .settings(middle: Outline.middle(placement.height, height: height, rings: settingsRings), height: height, rings: settingsRings, over: settingsCard)
         }
         let open = Outline.open(middle: middle, card: card.map { slots.firstIndex(of: $0) ?? 0 }, cardHeight: card.flatMap { cardHeights[$0] } ?? 150, rings: slots.count)
         return compact ? open.compact : open
@@ -190,7 +193,7 @@ final class Bar: ObservableObject {
             listening = listen
             if listen { shared.player.begin() } else { shared.player.end() }
         }
-        if isOpen, pinned == .ai || slots.contains(.ai) { shared.usage.refresh() }
+        if isOpen, pinned == .ai || slots.contains(.ai) { shared.usage.refresh(); shared.costs.refresh() }
     }
 
     // MARK: Pointer
@@ -311,7 +314,12 @@ final class Bar: ObservableObject {
     }
 
     func showSettings(_ on: Bool) {
-        if on { settingsRings = slots.count } else { store.dropEmpty() }
+        if on, !settings {
+            settingsRings = slots.count
+            let o = outline
+            settingsCard = o.cardDepth > 0 && o.cardTop < o.cardBottom ? o.cardTop...o.cardBottom : nil
+        }
+        if !on { store.dropEmpty() }
         resting = false
         animate { settings = on; compact = false; adding = false; card = on ? nil : pinned }
         settle()

@@ -5,13 +5,15 @@ import DayDotCore
 struct SettingsView: View {
     @ObservedObject var bar: Bar
     @ObservedObject var store: Store
+    @ObservedObject var costs: Costs
+    @State private var span = 1
     @State private var login = SMAppService.mainApp.status == .enabled
     @State private var loginNote: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 0) {
-                ForEach(Array(["Tasks", "Reminders", "Timer", "Bar"].enumerated()), id: \.offset) { i, name in
+                ForEach(Array(["Tasks", "Reminders", "Timer", "Bar", "Costs"].enumerated()), id: \.offset) { i, name in
                     Button { bar.tab = i } label: {
                         Text(name).type(15, .medium).foregroundStyle(bar.tab == i ? Ink.text : Ink.soft)
                             .padding(.horizontal, 8).frame(height: 40).contentShape(Rectangle())
@@ -31,6 +33,7 @@ struct SettingsView: View {
                     case 0: tasks
                     case 1: reminders
                     case 2: lengths
+                    case 4: spending
                     default: options
                     }
                 }
@@ -153,6 +156,46 @@ struct SettingsView: View {
             .type(12.5).foregroundStyle(Ink.soft).fixedSize(horizontal: false, vertical: true).padding(.top, 12)
     }
 
+    private func choice<T: Hashable>(_ all: [(T, String)], _ now: T, _ pick: @escaping (T) -> Void) -> some View {
+        HStack(spacing: 8) {
+            ForEach(all, id: \.0) { v, name in
+                Button { pick(v) } label: {
+                    Text(name).type(13, .medium).foregroundStyle(now == v ? .black : .white)
+                        .frame(maxWidth: .infinity).frame(height: 32)
+                        .background(Capsule().fill(now == v ? Color.white : .white.opacity(0.13))).contentShape(Capsule())
+                }.buttonStyle(.plain).accessibilityAddTraits(now == v ? .isSelected : [])
+            }
+        }
+    }
+
+    @ViewBuilder private var spending: some View {
+        let list = costs.models(span)
+        choice([(1, "Today"), (7, "7 Days"), (30, "30 Days")], span) { span = $0 }.padding(.bottom, 14)
+        cost("Model", "Tokens", "Cost").foregroundStyle(Ink.soft)
+        if costs.ready, list.isEmpty { Text("Nothing used in this time").type(14).foregroundStyle(Ink.soft).padding(.vertical, 12) }
+        ForEach(list, id: \.model) { m, s in
+            cost(Prices.name(m), Prices.count(s.tokens.total), Prices.cost(m, Tokens()) == nil ? "No price" : Prices.money(s.cost), logo: Costs.service(m))
+        }
+        line.padding(.top, 6)
+        cost("Total", Prices.count(list.reduce(0) { $0 + $1.spent.tokens.total }), Prices.money(costs.spent(span))).padding(.vertical, 4)
+        if !costs.ready { Text("Still adding up. The first time takes a minute or two.").type(12.5).foregroundStyle(Ink.amber).padding(.bottom, 4) }
+        Text("What this use would cost at the published pay-per-use prices. If you pay for a plan, this is not your bill.")
+            .type(12.5).foregroundStyle(Ink.soft).fixedSize(horizontal: false, vertical: true)
+        heading("Show on the Ring").padding(.top, 18)
+        choice([(false, "Limit Used"), (true, "Cost Today")], store.day.ringCost ?? false) { store.day.ringCost = $0 ? true : nil }
+    }
+
+    private func cost(_ name: String, _ tokens: String, _ money: String, logo: String? = nil) -> some View {
+        HStack(spacing: 8) {
+            if let logo, let image = Logo.image(logo) { Logo(image: image, size: 14) }
+            Text(name).lineLimit(1)
+            Spacer(minLength: 4)
+            Text(tokens).monospacedDigit().foregroundStyle(Ink.soft).frame(width: 64, alignment: .trailing)
+            Text(money).monospacedDigit().frame(width: 76, alignment: .trailing)
+        }
+        .type(14).frame(height: 30).accessibilityElement(children: .combine)
+    }
+
     private func toggle(_ name: String, _ on: Binding<Bool>, locked: Bool = false) -> some View {
         HStack {
             Text(name).type(14).lineLimit(1)
@@ -165,16 +208,7 @@ struct SettingsView: View {
     @ViewBuilder private var options: some View {
         let app = NSApp.delegate as? AppDelegate
         heading("This Screen")
-        HStack(spacing: 8) {
-            ForEach([false, true], id: \.self) { r in
-                Button { bar.setRight(r) } label: {
-                    Text(r ? "Right" : "Left").type(13, .medium)
-                        .foregroundStyle(bar.right == r ? .black : .white)
-                        .frame(maxWidth: .infinity).frame(height: 32)
-                        .background(Capsule().fill(bar.right == r ? Color.white : .white.opacity(0.13)))
-                }.buttonStyle(.plain)
-            }
-        }
+        choice([(false, "Left"), (true, "Right")], bar.right) { bar.setRight($0) }
         Text("You can also drag the bar up, down or across.").type(12.5).foregroundStyle(Ink.soft).padding(.top, 8)
         toggle("Always Open", Binding(get: { bar.stay }, set: { bar.setStay($0) })).padding(.top, 8)
         line

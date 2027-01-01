@@ -124,7 +124,7 @@ enum SelfCheck {
                 b.handle(depth: 300, y: 5, onScreen: true); await wait(0.7)
                 check("settings stay open", b.settings)
                 let box = b.outline
-                for (x, tab) in [(100, 1), (172, 2), (222, 3), (40, 0), (222, 3)] {
+                for (x, tab) in [(100, 1), (172, 2), (222, 3), (266, 4), (40, 0), (222, 3)] {
                     click(b, depth: Metrics.settings.width - CGFloat(x), y: box.top + 34); await wait(0.15)
                     check("a click opens settings tab \(tab)", b.tab == tab)
                 }

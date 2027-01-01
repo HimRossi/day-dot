@@ -11,7 +11,7 @@ import DayDotCore
 final class Stage: NSView {
     private unowned let bar: Bar
     private let shapeHolder = Flipped(), content = Flipped(), black = CAShapeLayer(), mask = CAShapeLayer()
-    private let strip: NSView, cards: [NSView], settings: NSView, gear: NSView, dot: NSView
+    private let strip: NSView, rings: [NSView], cards: [NSView], settings: NSView, gear: NSView, dot: NSView
     private var glide: Glide
     private var middle: CGFloat = 0
     private var wasRight: Bool, wasHeight: CGFloat = 0
@@ -19,7 +19,7 @@ final class Stage: NSView {
     private var waiting = false
 
     /// What moves. The cards' visibility follows the last one.
-    private enum C: Int, CaseIterable { case depth, top, bottom, cardDepth, cardTop, cardBottom, strip, slide, cardEdge, settings, gearDepth, gearY, gear, dot, shadow, cards }
+    private enum C: Int, CaseIterable { case depth, top, bottom, cardDepth, cardTop, cardBottom, strip, slide, cardEdge, settings, gearDepth, gearY, gear, dot, shadow, rings, cards }
     private static let heights = [C.top, .bottom, .cardTop, .cardBottom, .gearY].map(\.rawValue)
     private static let tall: CGFloat = 800, dotSize: CGFloat = 32
 
@@ -30,19 +30,19 @@ final class Stage: NSView {
         self.bar = bar
         func host(_ p: Piece) -> NSView {
             let v = FirstClickHost(rootView: PieceView(piece: p, bar: bar, store: bar.shared.store, player: bar.shared.player,
-                                                       usage: bar.shared.usage, timer: bar.shared.timer))
+                                                       usage: bar.shared.usage, costs: bar.shared.costs, timer: bar.shared.timer))
             v.sizingOptions = []
             v.wantsLayer = true
             return v
         }
-        strip = host(.strip); cards = Slot.allCases.map { host(.card($0)) }; settings = host(.settings); gear = host(.gear); dot = host(.dot)
+        strip = host(.strip); rings = Slot.allCases.map { host(.ring($0)) }; cards = Slot.allCases.map { host(.card($0)) }; settings = host(.settings); gear = host(.gear); dot = host(.dot)
         wasRight = bar.right
         glide = Glide(at: [], rate: 15)
         super.init(frame: .zero)
         wantsLayer = true
         shapeHolder.wantsLayer = true; content.wantsLayer = true
         addSubview(shapeHolder); addSubview(content); addSubview(gear); addSubview(dot)
-        ([strip] + cards + [settings]).forEach(content.addSubview)
+        ([strip] + rings + cards + [settings]).forEach(content.addSubview)
         black.fillColor = .black
         black.shadowColor = .black; black.shadowRadius = 14; black.shadowOffset = .zero
         shapeHolder.layer?.addSublayer(black)
@@ -63,7 +63,7 @@ final class Stage: NSView {
         let o = bar.outline, full = bar.full
         let list: [CGFloat] = [o.depth, o.top, o.bottom, o.cardDepth, o.cardTop, o.cardBottom, full && !bar.settings ? 1 : 0, full ? 0 : 30,
                                bar.compact ? Metrics.pinEdge : Metrics.strip, bar.settings ? 1 : 0, full ? Metrics.flare : 8,
-                               full ? o.bottom + Metrics.flare : bar.compact ? o.bottom : bar.middle, full ? 1 : 0, bar.isOpen ? 0 : 1, bar.isOpen ? 0.28 : 0]
+                               full ? o.bottom + Metrics.flare : bar.compact ? o.bottom : bar.middle, full ? 1 : 0, bar.isOpen ? 0 : 1, bar.isOpen ? 0.28 : 0, bar.settings ? 0 : 1]
         return (list + Slot.allCases.map { bar.isOpen && !bar.settings && bar.card == $0 ? 1 : 0 }).map(Double.init)
     }
 
@@ -101,6 +101,10 @@ final class Stage: NSView {
         for v in [shapeHolder, content] { v.frame = NSRect(x: 0, y: 0, width: w, height: h) }
         black.frame = shapeHolder.bounds; mask.frame = content.bounds
         strip.frame = NSRect(x: x(0, Metrics.strip), y: 0, width: Metrics.strip, height: h)
+        for (i, r) in rings.enumerated() {
+            guard let s = Slot(rawValue: i), bar.slots.contains(s) else { continue }
+            r.frame = NSRect(x: x(0, Metrics.strip), y: bar.ringY(s) - Metrics.slot / 2, width: Metrics.strip, height: Metrics.slot)
+        }
         for c in cards { c.frame = NSRect(x: x(at(.cardEdge), Metrics.card), y: at(.cardTop), width: Metrics.card, height: Self.tall) }
         if bar.settings { settings.frame = NSRect(x: x(0, Metrics.settings.width), y: at(.top), width: Metrics.settings.width, height: Metrics.settings.height) }
         let g = Metrics.gear
@@ -134,24 +138,40 @@ final class Stage: NSView {
             put(layer, "path", final: { layer.path = paths.last }, { _ in i += 1; return paths[i] })
         }
         put(black, "shadowOpacity", final: { self.black.shadowOpacity = Float(last[C.shadow.rawValue]) }, { Float($0[C.shadow.rawValue]) })
-        func fade(_ v: NSView, _ i: Int, after: Double = 0) {
+        func fade(_ v: NSView, _ i: Int, after: Double = 0, full: Double = 1) {
             // What leaves is gone before what arrives begins to show.
-            func seen(_ s: [Double]) -> Double { min(1, max(0, (s[i] - after) / (1 - after))) }
+            func seen(_ s: [Double]) -> Double { min(1, max(0, (s[i] - after) / (full - after))) }
             put(v.layer, "opacity", final: { v.alphaValue = seen(last) }, { seen($0) })
         }
         func travel(_ v: NSView, _ offset: @escaping ([Double]) -> CGPoint) {
             put(v.layer, "position", final: nil, { NSValue(point: offset($0)) }, added: true)
         }
+        /// Turns or scales a piece about its own centre, wherever its layer happens to be anchored.
+        func turn(_ v: NSView, _ change: @escaping ([Double]) -> CATransform3D) {
+            guard let l = v.layer else { return }
+            let x = (0.5 - l.anchorPoint.x) * v.bounds.width, y = (0.5 - l.anchorPoint.y) * v.bounds.height
+            put(l, "transform", final: nil, {
+                CATransform3DConcat(CATransform3DConcat(CATransform3DMakeTranslation(-x, -y, 0), change($0)), CATransform3DMakeTranslation(x, y, 0))
+            })
+        }
         func off(_ s: [Double], _ c: C) -> CGFloat { CGFloat(s[c.rawValue] - last[c.rawValue]) }
-        fade(strip, C.strip.rawValue, after: 0.4)
-        travel(strip) { CGPoint(x: -side * $0[C.slide.rawValue], y: 0) }
+        for (i, r) in rings.enumerated() {
+            let shown = Slot(rawValue: i).map(bar.slots.contains) ?? false
+            func seen(_ s: [Double]) -> Double { shown ? min(1, max(0, (s[C.strip.rawValue] - 0.4) / 0.6)) : 0 }
+            put(r.layer, "opacity", final: { r.alphaValue = seen(last) }, { seen($0) })
+            travel(r) { CGPoint(x: -side * $0[C.slide.rawValue], y: 0) }
+            // The rings shrink into themselves as the panel takes over.
+            turn(r) { CATransform3DMakeScale(0.2 + 0.8 * $0[C.rings.rawValue], 0.2 + 0.8 * $0[C.rings.rawValue], 1) }
+        }
         for (i, c) in cards.enumerated() {
             fade(c, C.cards.rawValue + i, after: 0.5)
             travel(c) { CGPoint(x: side * off($0, .cardEdge), y: off($0, .cardTop)) }
         }
-        fade(settings, C.settings.rawValue, after: 0.75)
+        fade(settings, C.settings.rawValue, after: 0.9, full: 0.985)
         fade(gear, C.gear.rawValue)
         travel(gear) { CGPoint(x: side * off($0, .gearDepth), y: off($0, .gearY)) }
+        // A quarter turn as settings open and back as they close. The icon looks the same at both ends.
+        turn(gear) { CATransform3DMakeRotation(($0[C.settings.rawValue] - last[C.settings.rawValue]) * .pi / 2 * side, 0, 0, 1) }
         fade(dot, C.dot.rawValue)
         CATransaction.commit()
     }
@@ -166,7 +186,9 @@ final class Stage: NSView {
         let inner = content.convert(p, from: self)
         if bar.full, hypot(p.x - gear.frame.midX, p.y - gear.frame.midY) <= Metrics.gear { return gear.hitTest(p) }
         if bar.settings { return settings.hitTest(inner) }
-        if bar.full, strip.frame.contains(inner) { return strip.hitTest(inner) }
+        if bar.full, strip.frame.contains(inner) {
+            return bar.slots.first { rings[$0.rawValue].frame.contains(inner) }.flatMap { rings[$0.rawValue].hitTest(inner) } ?? strip.hitTest(inner)
+        }
         return bar.card.flatMap { cards[$0.rawValue].hitTest(inner) }
     }
 }

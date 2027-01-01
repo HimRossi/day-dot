@@ -36,7 +36,7 @@ enum Slot: Int, CaseIterable {
     init?(key: String) { guard let s = Self.allCases.first(where: { $0.key == key }) else { return nil }; self = s }
 }
 
-enum Piece { case strip, card(Slot), settings, gear, dot }
+enum Piece { case strip, ring(Slot), card(Slot), settings, gear, dot }
 
 /// The contents of one piece. Where it sits and how it moves is the stage's business.
 struct PieceView: View {
@@ -45,6 +45,7 @@ struct PieceView: View {
     @ObservedObject var store: Store
     @ObservedObject var player: Player
     @ObservedObject var usage: Usage
+    @ObservedObject var costs: Costs
     @ObservedObject var timer: FocusTimer
     /// Settings stay a moment longer than they are open, so they can fade.
     @State private var lingering = false
@@ -52,11 +53,14 @@ struct PieceView: View {
     var body: some View {
         Group {
             switch piece {
-            case .strip: strip.accessibilityHidden(!bar.full || bar.settings)
+            case .strip: Color.black.opacity(0.001).contentShape(Rectangle()).gesture(slide).accessibilityHidden(true)
+            case .ring(let s):
+                ring(s).frame(width: Metrics.strip, height: Metrics.slot).contentShape(Rectangle()).gesture(slide)
+                    .accessibilityHidden(!bar.full || bar.settings || !bar.slots.contains(s))
             case .card(let s): card(s)
             case .settings:
                 ZStack {
-                    if bar.settings || lingering { SettingsView(bar: bar, store: store) }
+                    if bar.settings || lingering { SettingsView(bar: bar, store: store, costs: costs) }
                 }
                 .frame(width: Metrics.settings.width, height: Metrics.settings.height)
                 .accessibilityHidden(!bar.settings)
@@ -67,7 +71,7 @@ struct PieceView: View {
             case .gear:
                 gear
                     .onReceive(store.$day) { timer.set($0.timer ?? TimerLengths()) }
-                    .onReceive(store.$now) { _ in if bar.isOpen, bar.pinned == .ai || bar.slots.contains(.ai) { usage.refresh() } }
+                    .onReceive(store.$now) { _ in if bar.isOpen, bar.pinned == .ai || bar.slots.contains(.ai) { usage.refresh(); costs.refresh() } }
             case .dot: dot.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
@@ -95,18 +99,8 @@ struct PieceView: View {
         .accessibilityLabel(store.due ? "Day Dot, a reminder is due" : "Day Dot")
     }
 
-    private var strip: some View {
-        ZStack {
-            Color.black.opacity(0.001)
-                .frame(width: Metrics.strip, height: Metrics.stripHeight(bar.slots.count))
-                .position(x: Metrics.strip / 2, y: bar.middle)
-            ForEach(bar.slots, id: \.self) { s in
-                ring(s).position(x: Metrics.strip / 2, y: bar.ringY(s))
-            }
-        }
-        .contentShape(Rectangle().path(in: CGRect(x: 0, y: bar.middle - Metrics.stripHeight(bar.slots.count) / 2,
-                                                  width: Metrics.strip, height: Metrics.stripHeight(bar.slots.count))))
-        .gesture(DragGesture(minimumDistance: 6, coordinateSpace: .global).onChanged { _ in bar.drag() }.onEnded { _ in bar.drop() })
+    private var slide: some Gesture {
+        DragGesture(minimumDistance: 6, coordinateSpace: .global).onChanged { _ in bar.drag() }.onEnded { _ in bar.drop() }
     }
 
     @ViewBuilder private func ring(_ s: Slot) -> some View {
@@ -137,7 +131,7 @@ struct PieceView: View {
         case .reminders: progress(s, store.day.reminders.map(\.done), "bell.fill", waiting: store.due)
         case .ai:
             let p = usage.highest
-            Ring(share: (p ?? 0) / 100, color: (p ?? 0) >= 75 ? Ink.coral : Ink.violet, icon: "sparkles", logo: usage.highestName.flatMap(Logo.image), label: p.map { "\(Int($0.rounded()))%" } ?? "AI")
+            Ring(share: (p ?? 0) / 100, color: (p ?? 0) >= 75 ? Ink.coral : Ink.violet, icon: "sparkles", logo: usage.highestName.flatMap(Logo.image), label: store.day.ringCost == true && costs.ready ? Prices.money(costs.spent(1), short: true) : p.map { "\(Int($0.rounded()))%" } ?? "AI")
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("AI usage, \(Int(p ?? 0)) percent")
         }
@@ -153,7 +147,7 @@ struct PieceView: View {
     /// Every card is always there and travels with the shape; only the current one is visible. Nothing is swapped in or out.
     private func card(_ s: Slot) -> some View {
         let on = bar.isOpen && !bar.settings && bar.card == s
-        return CardView(slot: s, active: on, bar: bar, store: store, player: player, usage: usage, timer: timer)
+        return CardView(slot: s, active: on, bar: bar, store: store, player: player, usage: usage, costs: costs, timer: timer)
             .frame(width: Metrics.card)
             .fixedSize(horizontal: false, vertical: true)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bar.measured(s, $0) }

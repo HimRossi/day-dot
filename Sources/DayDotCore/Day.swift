@@ -53,6 +53,8 @@ public struct Day: Codable, Equatable {
     public var screens: [String: Placement] = [:]
     /// Optional, so lists saved before the timer existed still open.
     public var timer: TimerLengths?
+    /// The AI ring shows today's cost instead of the limit.
+    public var ringCost: Bool?
 
     public init(key: String, top: [Task] = [], quick: [Task] = [], reminders: [Reminder] = []) {
         self.key = key

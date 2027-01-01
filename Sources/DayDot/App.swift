@@ -24,13 +24,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         signal(SIGPIPE, SIG_IGN)
         buildEditMenu()
         store = Store()
-        shared = Shared(store: store, player: Player(), usage: Usage(), timer: FocusTimer(store.day.timer ?? TimerLengths()))
+        shared = Shared(store: store, player: Player(), usage: Usage(), costs: Costs(folder: store.folder), timer: FocusTimer(store.day.timer ?? TimerLengths()))
         shared.timer.ended = { [weak self] in self?.barUnderPointer?.peek(.timer) }
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.shared.timer.check() }
         }
         sync()
-        if bars.values.contains(where: { $0.slots.contains(.ai) }) { shared.usage.refresh() }
+        if bars.values.contains(where: { $0.slots.contains(.ai) }) { shared.usage.refresh(); shared.costs.refresh() }
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.sync() }
         }
