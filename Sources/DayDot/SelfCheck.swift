@@ -14,6 +14,36 @@ enum SelfCheck {
         try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: folder).appendingPathComponent("slow-\(name).png"))
     }
 
+    /// Clicks along the tab row, then down the switches of the Bar page.
+    private static func tabs(_ app: AppDelegate) {
+        setvbuf(stdout, nil, _IOLBF, 0)
+        _Concurrency.Task { @MainActor in
+            func wait(_ s: Double) async { try? await _Concurrency.Task.sleep(nanoseconds: UInt64(s * 1e9)) }
+            await wait(1)
+            for b in app.bars.values {
+                print("-- \(Int(b.height))")
+                b.open(); await wait(0.5); b.showSettings(true); await wait(0.7)
+                let top = b.outline.top, left = Metrics.settings.width
+                var seen: [String] = []
+                for x in stride(from: CGFloat(20), to: 300, by: 10) {
+                    b.tab = -1; click(b, depth: left - x, y: top + 34); await wait(0.03)
+                    seen.append("\(Int(x)):\(b.tab < 0 ? "-" : String(b.tab))")
+                }
+                print(seen.joined(separator: " "), b.settings)
+                b.tab = 3; await wait(0.5)
+                picture(b, "tab3-\(Int(b.height))")
+                // Left / Right is skipped; the switches stop above the login one.
+                for y in stride(from: CGFloat(150), to: 400, by: 10) {
+                    let was = b.placement; click(b, depth: 37, y: top + y); await wait(0.1)
+                    let now = b.placement
+                    print(Int(y), was == now ? "-" : "stay \(now.stay ?? false) hidden \(now.hidden ?? [])", b.settings)
+                }
+                picture(b, "tab3b-\(Int(b.height))")
+            }
+            NSApp.terminate(nil)
+        }
+    }
+
     /// "slow-card0-card1" goes from one state to the next over about ten seconds.
     private static func slow(_ parts: [String], _ app: AppDelegate) {
         func go(_ b: Bar, _ to: String) {
@@ -37,6 +67,7 @@ enum SelfCheck {
     static func run(_ step: String, _ app: AppDelegate) {
         for b in app.bars.values { b.frozen = true }
         if step == "drive" { drive(app); return }
+        if step == "tabs" { tabs(app); return }
         if step.hasPrefix("slow-") { slow(step.split(separator: "-").map(String.init), app); return }
         for b in app.bars.values {
             if step == "dot" { continue }
@@ -51,20 +82,24 @@ enum SelfCheck {
         }
     }
 
+    /// Like a real click: if the bar would let it through to the window behind, it never arrives.
+    private static func click(_ b: Bar, depth: CGFloat, y: CGFloat) {
+        b.handle(depth: depth, y: y, onScreen: true)
+        guard !b.panel.ignoresMouseEvents else { return }
+        let p = NSPoint(x: b.right ? Metrics.window - depth : depth, y: b.height - y)
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            if let e = NSEvent.mouseEvent(with: type, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                          windowNumber: b.panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) {
+                b.panel.sendEvent(e)
+            }
+        }
+    }
+
     private static func drive(_ app: AppDelegate) {
         setvbuf(stdout, nil, _IOLBF, 0)
         var failed = 0
         func check(_ name: String, _ ok: Bool) { print(ok ? "ok   \(name)" : "FAIL \(name)"); if !ok { failed += 1 } }
         func wait(_ s: Double) async { try? await _Concurrency.Task.sleep(nanoseconds: UInt64(s * 1e9)) }
-        func click(_ b: Bar, depth: CGFloat, y: CGFloat) {
-            let p = NSPoint(x: b.right ? Metrics.window - depth : depth, y: b.height - y)
-            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-                if let e = NSEvent.mouseEvent(with: type, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                                              windowNumber: b.panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) {
-                    b.panel.sendEvent(e)
-                }
-            }
-        }
         func key(_ b: Bar, _ s: String, _ code: UInt16) {
             if let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                                         windowNumber: b.panel.windowNumber, context: nil, characters: s, charactersIgnoringModifiers: s,
@@ -128,6 +163,14 @@ enum SelfCheck {
                 check("gear opens settings", b.settings)
                 b.handle(depth: 300, y: 5, onScreen: true); await wait(0.7)
                 check("settings stay open", b.settings)
+                let box = b.outline
+                for (x, tab) in [(100, 1), (172, 2), (222, 3), (40, 0), (222, 3)] {
+                    click(b, depth: Metrics.settings.width - CGFloat(x), y: box.top + 34); await wait(0.15)
+                    check("a click opens settings tab \(tab)", b.tab == tab)
+                }
+                b.setShown(.timer, false); b.setShown(.quick, false); await wait(0.5)
+                check("settings stay put while rings are switched off", b.outline == box)
+                b.setShown(.timer, true); b.setShown(.quick, true); b.tab = 0
                 app.store.day.quick.append(DayDotCore.Task(" "))
                 b.close(); await wait(0.5)
                 check("unnamed rows are dropped", !app.store.day.quick.contains { $0.title == " " })

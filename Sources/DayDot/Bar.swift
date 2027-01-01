@@ -45,6 +45,7 @@ final class Bar: ObservableObject {
     private var closing: DispatchWorkItem?
     private var opening: DispatchWorkItem?
     private static let unplaced = CGPoint(x: -1, y: -1)
+    private var settingsRings = Metrics.rings
     private var held: CGPoint?
     private var heldUntil = Date.distantPast
     private var peekUntil = Date.distantPast
@@ -141,7 +142,10 @@ final class Bar: ObservableObject {
 
     var outline: Outline {
         if !isOpen { return .closed(middle: middle) }
-        if settings { return .settings(middle: middle, height: height, rings: slots.count) }
+        if settings {
+            // Sized when it opened, so it does not move while rings are switched on and off.
+            return .settings(middle: Outline.middle(placement.height, height: height, rings: settingsRings), height: height, rings: settingsRings)
+        }
         let open = Outline.open(middle: middle, card: card.map { slots.firstIndex(of: $0) ?? 0 }, cardHeight: card.flatMap { cardHeights[$0] } ?? 150, rings: slots.count)
         return compact ? open.compact : open
     }
@@ -222,7 +226,7 @@ final class Bar: ObservableObject {
             return
         }
         let inShape = depth >= -1 && ((depth <= o.depth && y >= o.top && y <= o.bottom)
-            || (card != nil && depth <= o.depth + o.cardDepth && y >= o.cardTop && y <= o.cardBottom))
+            || ((card != nil || settings) && depth <= o.depth + o.cardDepth && y >= o.cardTop && y <= o.cardBottom))
         let inGear = hypot(depth - Metrics.flare, y - (o.bottom + Metrics.flare)) <= Metrics.gear + 2
         let inside = onScreen && (inShape || inGear)
         letThrough(!inside)
@@ -301,7 +305,7 @@ final class Bar: ObservableObject {
     }
 
     func showSettings(_ on: Bool) {
-        if !on { store.dropEmpty() }
+        if on { settingsRings = slots.count } else { store.dropEmpty() }
         resting = false
         animate { settings = on; compact = false; adding = false; card = on ? nil : pinned }
         settle()

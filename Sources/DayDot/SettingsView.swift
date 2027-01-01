@@ -10,13 +10,14 @@ struct SettingsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 16) {
+            HStack(spacing: 0) {
                 ForEach(Array(["Tasks", "Reminders", "Timer", "Bar"].enumerated()), id: \.offset) { i, name in
                     Button { bar.tab = i } label: {
                         Text(name).type(15, .medium).foregroundStyle(bar.tab == i ? Ink.text : Ink.soft)
-                            .frame(height: 28).contentShape(Rectangle())
-                    }.buttonStyle(.plain)
+                            .padding(.horizontal, 8).frame(height: 40).contentShape(Rectangle())
+                    }.buttonStyle(.plain).accessibilityAddTraits(bar.tab == i ? .isSelected : [])
                 }
+                .padding(.vertical, -6).offset(x: -8)
                 Spacer()
                 Button { bar.close() } label: {
                     Image(systemName: "xmark").font(.system(size: 11, weight: .bold)).foregroundStyle(.white)
