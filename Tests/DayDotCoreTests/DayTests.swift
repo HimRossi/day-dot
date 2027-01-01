@@ -1,0 +1,183 @@
+import XCTest
+import ImageIO
+@testable import DayDotCore
+
+final class DayTests: XCTestCase {
+    var cal: Calendar = { var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "UTC")!; return c }()
+    func at(_ d: Int, _ h: Int, _ m: Int = 0) -> Date {
+        cal.date(from: DateComponents(year: 2027, month: 1, day: d, hour: h, minute: m))!
+    }
+
+    func testDayChangesAtFour() {
+        XCTAssertEqual(Day.key(for: at(2, 3, 59), calendar: cal), "2027-01-01")
+        XCTAssertEqual(Day.key(for: at(2, 4), calendar: cal), "2027-01-02")
+    }
+
+    func testRollOverKeepsUnfinished() {
+        var day = Day.starter(now: at(1, 9), calendar: cal)
+        day.top[0].done = true; day.quick[1].done = true; day.reminders[0].done = true
+        XCTAssertFalse(day.rollOver(now: at(2, 3), calendar: cal))
+        XCTAssertTrue(day.rollOver(now: at(2, 5), calendar: cal))
+        XCTAssertEqual(day.top.map(\.title), ["Finish the draft", "Read a chapter"])
+        XCTAssertEqual(day.quick.count, 2)
+        XCTAssertEqual(day.reminders.count, 5)
+        XCTAssertFalse(day.reminders[0].done)
+        XCTAssertFalse(day.rollOver(now: at(1, 9), calendar: cal), "never goes backwards")
+    }
+
+    func testReminderStatesAndNext() {
+        var day = Day(key: "x", reminders: [Reminder("late", hour: 1), Reminder("ten", hour: 10), Reminder("noon", hour: 12)])
+        XCTAssertEqual(day.sortedReminders.map(\.title), ["ten", "noon", "late"])
+        XCTAssertEqual(day.next(nowMinute: 9 * 60)?.title, "ten")
+        XCTAssertEqual(day.state(day.reminders[1], nowMinute: 10 * 60 + 59), .due)
+        XCTAssertEqual(day.state(day.reminders[1], nowMinute: 11 * 60), .missed)
+        XCTAssertEqual(day.next(nowMinute: 11 * 60)?.title, "noon")
+        XCTAssertEqual(day.next(nowMinute: 23 * 60)?.title, "late")
+        day.reminders[1].done = true
+        XCTAssertEqual(day.next(nowMinute: 10 * 60 + 5)?.title, "noon")
+        XCTAssertNil(day.next(nowMinute: 3 * 60))
+    }
+
+    func testFileRoundTripPrivateAndKeepsBrokenFile() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = DayFile(folder: dir)
+        var day = try file.load(); day.top[0].title = "Mine"; day.screens["A"] = Placement()
+        try file.save(day)
+        XCTAssertEqual(try file.load(), day)
+        let mode = try FileManager.default.attributesOfItem(atPath: file.url.path)[.posixPermissions] as? Int
+        XCTAssertEqual(mode, 0o600)
+        try Data("{broken".utf8).write(to: file.url)
+        _ = try file.load()
+        let names = try FileManager.default.contentsOfDirectory(atPath: dir.path)
+        XCTAssertTrue(names.contains { $0.hasPrefix("day-unreadable") })
+    }
+
+    /// Every in-between moment must be a clean outline: no spikes, no gaps, and no corner tighter than the fixed radius.
+    func testCornersStayRoundWhileMoving() {
+        func mix(_ a: Outline, _ b: Outline, _ t: CGFloat) -> Outline {
+            func l(_ k: KeyPath<Outline, CGFloat>) -> CGFloat { a[keyPath: k] + (b[keyPath: k] - a[keyPath: k]) * t }
+            return Outline(depth: l(\.depth), top: l(\.top), bottom: l(\.bottom), cardDepth: l(\.cardDepth), cardTop: l(\.cardTop), cardBottom: l(\.cardBottom))
+        }
+        let m: CGFloat = 480
+        let states = [Outline.closed(middle: m), .open(middle: m, card: nil, cardHeight: 0), .settings(middle: m, height: 967)]
+            + (0..<6).map { Outline.open(middle: m, card: $0, cardHeight: [208, 226, 170, 250, 270, 330][$0]) }
+            + (0..<6).map { Outline.open(middle: m, card: $0, cardHeight: [208, 226, 170, 250, 270, 330][$0]).compact }
+        for a in states { for b in states { for i in 0...24 {
+            let o = mix(a, b, CGFloat(i) / 24), p = o.points()
+            guard o.depth > 1 else { continue }
+            XCTAssertFalse(p.contains { !$0.x.isFinite || !$0.y.isFinite || $0.x < -0.01 })
+            XCTAssertEqual(p.first!.x, 0, accuracy: 0.8); XCTAssertEqual(p.last!.x, 0, accuracy: 0.8)
+            guard o.depth > 60, o.cardDepth > 60 else { continue }
+            // Turning angle per point of length along the outline is 1 / radius.
+            let q = p.reduce(into: [CGPoint]()) { if $0.isEmpty || hypot($0.last!.x - $1.x, $0.last!.y - $1.y) > 0.6 { $0.append($1) } }
+            for k in 1..<max(2, q.count - 1) where q.count > 2 {
+                let u = CGPoint(x: q[k].x - q[k-1].x, y: q[k].y - q[k-1].y), v = CGPoint(x: q[k+1].x - q[k].x, y: q[k+1].y - q[k].y)
+                let turn = abs(atan2(u.x * v.y - u.y * v.x, u.x * v.x + u.y * v.y))
+                XCTAssertLessThan(turn, 0.22, "sharp corner")
+            }
+        } } }
+    }
+
+    func testEachRingMovesTheCardEvenly() {
+        let tops = (0..<6).map { Outline.open(middle: 480, card: $0, cardHeight: 210).cardTop }
+        let steps = zip(tops.dropFirst(), tops).map { $0 - $1 }
+        for s in steps { XCTAssertEqual(s, steps[0], accuracy: 0.01); XCTAssertGreaterThan(s, 40) }
+    }
+
+    func testAnyNumberOfRingsFits() {
+        for rings in 1...Metrics.rings { for h in [800.0, 967, 1620] { for f in [0.0, 0.5, 1] {
+            let m = Outline.middle(f, height: h, rings: rings)
+            XCTAssertLessThanOrEqual(Outline.settings(middle: m, height: h, rings: rings).bottom + 58, h)
+            for card in 0..<rings { for ch in stride(from: 80.0, through: 340, by: 20) {
+                let o = Outline.open(middle: m, card: card, cardHeight: ch, rings: rings)
+                XCTAssertGreaterThanOrEqual(o.top, 40); XCTAssertLessThanOrEqual(o.bottom + 58, h)
+                XCTAssertGreaterThanOrEqual(o.cardTop, o.top); XCTAssertLessThanOrEqual(o.cardBottom, o.bottom + 0.01)
+                XCTAssertGreaterThanOrEqual(o.cardBottom - o.cardTop, ch - 0.01)
+            } }
+        } } }
+    }
+
+    func testHostileSongDetails() {
+        let now = Date()
+        XCTAssertEqual(Untrusted.clock(1e300), "99:59:59")
+        XCTAssertEqual(Untrusted.clock(.nan), "0:00"); XCTAssertEqual(Untrusted.clock(-5), "0:00"); XCTAssertEqual(Untrusted.clock(75), "1:15")
+        XCTAssertEqual(Untrusted.seconds(Double.infinity), 0); XCTAssertEqual(Untrusted.seconds("x"), 0)
+        XCTAssertEqual(Untrusted.moment(-1e300, now: now), now); XCTAssertEqual(Untrusted.moment(1e300, now: now), now)
+        XCTAssertEqual(Untrusted.text(String(repeating: "a", count: 9999)).count, 300)
+        XCTAssertEqual(Untrusted.text("a\nb"), "a b"); XCTAssertEqual(Untrusted.text("Beyonc\u{e9} \u{1F1EA}\u{1F1F8}"), "Beyonc\u{e9} \u{1F1EA}\u{1F1F8}")
+        XCTAssertNil(Untrusted.cover(Data("not a picture".utf8)))
+        XCTAssertNil(picture(9000, 10).flatMap(Untrusted.cover))
+        XCTAssertEqual(picture(800, 400).flatMap(Untrusted.cover)?.width, 200)
+    }
+
+    private func picture(_ w: Int, _ h: Int) -> Data? {
+        let c = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        let out = NSMutableData()
+        guard let i = c?.makeImage(), let d = CGImageDestinationCreateWithData(out, "public.png" as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(d, i, nil); CGImageDestinationFinalize(d)
+        return out as Data
+    }
+
+    func testImpossibleSavedNumbersAreBroughtIntoRange() throws {
+        let bad = #"{"key":"2027-01-01","top":[],"quick":[],"reminders":[{"id":"5E0F1C52-0E0B-4C4B-8E57-2F4C1B7E9A11","title":"x","minute":99999999,"done":false}],"screens":{"A":{"right":true,"height":-9,"on":true}},"timer":{"focus":9223372036854775807,"rest":-4,"long":15}}"#
+        let day = try JSONDecoder().decode(Day.self, from: Data(bad.utf8)).checked
+        XCTAssertEqual(day.reminders[0].minute, 1439); XCTAssertEqual(day.screens["A"]?.height, 0)
+        XCTAssertEqual(day.timer?.focus, 180); XCTAssertEqual(day.timer?.rest, 1)
+    }
+
+    func testPomodoroCycle() {
+        var t = at(1, 9), p = Pomodoro()
+        XCTAssertEqual(p.remaining(t), 1500)
+        for round in 1...4 {
+            p.start(t); t += 1499; XCTAssertFalse(p.tick(t)); t += 1
+            XCTAssertTrue(p.tick(t))
+            XCTAssertEqual(p.finished, round)
+            XCTAssertEqual(p.phase, round == 4 ? .long : .rest)
+            XCTAssertTrue(p.running, "breaks start by themselves")
+            t += round == 4 ? 900 : 300
+            XCTAssertTrue(p.tick(t)); XCTAssertEqual(p.phase, .focus); XCTAssertFalse(p.running)
+        }
+        XCTAssertEqual(p.finished, 0)
+        p.start(t); p.pause(t + 100); XCTAssertEqual(p.remaining(t + 999), 1400)
+        var l = TimerLengths(); l.focus = 50; p.lengths = l
+        XCTAssertEqual(p.remaining(t), 1400, "a paused stretch keeps its time")
+        p.skip(t); XCTAssertEqual(p.finished, 0); XCTAssertEqual(p.phase, .rest)
+        p.reset(); XCTAssertEqual(p.remaining(t), 3000)
+    }
+
+    func testListsSavedByTheFirstVersionStillOpen() throws {
+        let old = #"{"key":"2027-01-01","top":[],"quick":[],"reminders":[],"screens":{"A":{"right":false,"height":0.3,"on":true}}}"#
+        let day = try JSONDecoder().decode(Day.self, from: Data(old.utf8))
+        XCTAssertEqual(day.screens["A"]?.right, false); XCTAssertNil(day.screens["A"]?.pin); XCTAssertNil(day.timer)
+    }
+
+    func testUsageReplies() throws {
+        func json(_ s: String) -> [String: Any] { try! JSONSerialization.jsonObject(with: Data(s.utf8)) as! [String: Any] }
+        let c = UsageReply.claude(json(#"{"rate_limits":{"five_hour":null,"seven_day":{"utilization":37,"resets_at":"2027-01-02T10:00:00+00:00"},"limits":[{"kind":"weekly_all","percent":37},{"kind":"weekly_scoped","percent":8,"resets_at":"2027-01-02T10:00:00.123+00:00","scope":{"model":{"display_name":"Fable"}}}]}}"#))
+        XCTAssertEqual(c.map(\.label), ["This week", "Fable"])
+        XCTAssertEqual(c.map(\.percent), [37, 8])
+        XCTAssertEqual(c[0].resets?.timeIntervalSince1970, 1798884000)
+        XCTAssertNotNil(c[1].resets)
+        let x = UsageReply.codex(json(#"{"rateLimits":{"primary":{"usedPercent":7,"windowDurationMins":300,"resetsAt":1798828755},"secondary":{"usedPercent":130,"windowDurationMins":10080,"resetsAt":1799415555}}}"#))
+        XCTAssertEqual(x.map(\.label), ["5 hours", "This week"])
+        XCTAssertEqual(x[1].percent, 100)
+        XCTAssertTrue(UsageReply.claude([:]).isEmpty && UsageReply.codex([:]).isEmpty)
+    }
+
+    func testOutlineStaysOnScreenAndInsideStrip() {
+        for h in [700.0, 967, 1620] { for f in [0.0, 0.5, 1] {
+            let m = Outline.middle(f, height: h)
+            let s = Outline.settings(middle: m, height: h)
+            XCTAssertGreaterThanOrEqual(s.top, 60); XCTAssertLessThanOrEqual(s.bottom + 58, h)
+            for card in 0..<Metrics.rings { for ch in stride(from: 80.0, through: 480, by: 20) {
+                let o = Outline.open(middle: m, card: card, cardHeight: ch)
+                XCTAssertGreaterThanOrEqual(o.cardTop, o.top); XCTAssertLessThanOrEqual(o.cardBottom, o.bottom + 0.01)
+                let box = o.path(width: 430, right: true).boundingBox
+                XCTAssertEqual(box.maxX, 430, accuracy: 0.01)
+                XCTAssertEqual(box.minX, 430 - Metrics.strip - Metrics.card, accuracy: 0.01)
+            } }
+        } }
+        XCTAssertLessThan(Outline.closed(middle: 300).path(width: 430, right: false).boundingBox.width, 0.1)
+    }
+}
