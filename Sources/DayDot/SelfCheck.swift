@@ -25,8 +25,20 @@ enum SelfCheck {
         } }
     }
 
+    /// "fast-150" runs along the rings and back at real speed, a new card every 150 ms, over and over.
+    private static func fast(_ gap: Double, _ app: AppDelegate) {
+        let order = [0, 1, 2, 3, 4, 5, 4, 3, 2, 1]
+        for b in app.bars.values { b.open(); b.show(.music) }
+        var i = 0
+        Timer.scheduledTimer(withTimeInterval: gap / 1000, repeats: true) { _ in MainActor.assumeIsolated {
+            i += 1
+            for b in app.bars.values { b.show(Slot(rawValue: order[i % order.count])) }
+        } }
+    }
+
     static func run(_ step: String, _ app: AppDelegate) {
         for b in app.bars.values { b.frozen = true }
+        if step.hasPrefix("fast-") { fast(Double(step.dropFirst(5)) ?? 150, app); return }
         if step == "drive" { drive(app); return }
         // Draws itself into a file, which also works while the screen is locked.
         if let path = ProcessInfo.processInfo.environment["DAYDOT_PICTURE"] {

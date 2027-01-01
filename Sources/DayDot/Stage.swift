@@ -13,6 +13,8 @@ final class Stage: NSView {
     private let shapeHolder = Flipped(), content = Flipped(), black = CAShapeLayer(), mask = CAShapeLayer()
     private let strip: NSView, rings: [NSView], cards: [NSView], settings: NSView, gear: NSView, dot: NSView
     private var glide: Glide
+    /// How visible each card's words are. They change quicker than the shape, so nothing old lingers in it.
+    private var words: Glide
     private var middle: CGFloat = 0
     private var wasRight: Bool, wasHeight: CGFloat = 0
     private var watching: Set<AnyCancellable> = []
@@ -37,7 +39,7 @@ final class Stage: NSView {
         }
         strip = host(.strip); rings = Slot.allCases.map { host(.ring($0)) }; cards = Slot.allCases.map { host(.card($0)) }; settings = host(.settings); gear = host(.gear); dot = host(.dot)
         wasRight = bar.right
-        glide = Glide(at: [], rate: 15)
+        glide = Glide(at: [], rate: 15); words = glide
         super.init(frame: .zero)
         wantsLayer = true
         shapeHolder.wantsLayer = true; content.wantsLayer = true
@@ -64,32 +66,39 @@ final class Stage: NSView {
         let list: [CGFloat] = [o.depth, o.top, o.bottom, o.cardDepth, o.cardTop, o.cardBottom, full && !bar.settings ? 1 : 0, full ? 0 : 30,
                                bar.compact ? Metrics.pinEdge : Metrics.strip, bar.settings ? 1 : 0, full ? Metrics.flare : 8,
                                full ? o.bottom + Metrics.flare : bar.compact ? o.bottom : bar.middle, full ? 1 : 0, bar.isOpen ? 0 : 1, bar.isOpen ? 0.28 : 0, bar.settings ? 0 : 1]
-        return (list + Slot.allCases.map { bar.isOpen && !bar.settings && bar.card == $0 ? 1 : 0 }).map(Double.init)
+        return list.map(Double.init)
     }
+    private var wordsTarget: [Double] { Slot.allCases.map { bar.isOpen && !bar.settings && bar.card == $0 ? 1 : 0 } }
 
     /// Moves to where the bar now says everything should be.
     func follow() {
-        let now = CACurrentMediaTime(), new = target
+        // One update for the new places and the movement towards them. As two, the words jump ahead for a moment.
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        let now = CACurrentMediaTime(), new = target, say = wordsTarget
         if wasRight != bar.right || wasHeight != bar.height || glide.to.isEmpty {
             wasRight = bar.right; wasHeight = bar.height; middle = bar.middle
-            glide = Glide(at: new, rate: 15)
-            arrange(); show([new], length: 0)
+            glide = Glide(at: new, rate: 15); words = Glide(at: say, rate: 15)
+            arrange(); show([new + say], length: 0)
             return
         }
         let calm = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         if bar.dragging, bar.middle != middle { glide.shift(Self.heights, by: bar.middle - middle) }
         let moved = bar.middle != middle
         middle = bar.middle
-        let far = zip(glide.to, new).contains { abs($0 - $1) > 0.01 }
+        let far = zip(glide.to + words.to, new + say).contains { abs($0 - $1) > 0.01 }
         guard far || moved else { return }
         if far {
+            // From one card to another the words change at once. Opening and closing, they wait for the shape.
+            let swap = words.to.contains(1) && say.contains(1) && words.to != say
             glide.go(to: new, now: now, rate: (calm ? 45 : 15) / Bar.pace)
+            if words.to != say { words.go(to: say, now: now, rate: (calm ? 45 : swap ? 36 : 15) / Bar.pace) }
         }
         arrange()
-        guard glide.moving(now) else { show([new], length: 0); return }
+        guard glide.moving(now) else { show([new + say], length: 0); return }
         // Twice as many steps as the fastest screen can show.
         let end = glide.start + glide.length, n = max(2, Int((end - now) / Bar.pace * 240))
-        show((0...n).map { glide.values(now + (end - now) * Double($0) / Double(n)) }, length: end - now)
+        show((0...n).map { let t = now + (end - now) * Double($0) / Double(n); return glide.values(t) + words.values(t) }, length: end - now, began: now)
     }
 
     /// Puts every piece where it will end up. The movement is added on top.
@@ -113,7 +122,7 @@ final class Stage: NSView {
         CATransaction.commit()
     }
 
-    private func show(_ steps: [[Double]], length: TimeInterval) {
+    private func show(_ steps: [[Double]], length: TimeInterval, began: TimeInterval = 0) {
         guard let last = steps.last else { return }
         let w = Metrics.window, side: CGFloat = bar.right ? -1 : 1
         func put(_ layer: CALayer?, _ key: String, final: (() -> Void)?, _ value: ([Double]) -> Any, added: Bool = false) {
@@ -125,6 +134,9 @@ final class Stage: NSView {
             a.duration = length
             // The outline cannot be blended between steps, so nothing is: shape and contents always show the same step.
             a.calculationMode = .discrete
+            // Starts at the moment it was planned for, and until then shows its first step, never the last.
+            a.beginTime = layer.convertTime(began, from: nil)
+            a.fillMode = .backwards
             a.isAdditive = added
             a.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
             layer.add(a, forKey: "glide." + key)
@@ -177,7 +189,7 @@ final class Stage: NSView {
     }
 
     /// For the self-check: everything has arrived where the bar says it is.
-    var settled: Bool { !glide.moving(CACurrentMediaTime()) && zip(glide.to, target).allSatisfy { abs($0 - $1) < 0.01 } && abs(gear.frame.midY - glide.to[C.gearY.rawValue]) < 1 }
+    var settled: Bool { !glide.moving(CACurrentMediaTime()) && zip(glide.to + words.to, target + wordsTarget).allSatisfy { abs($0 - $1) < 0.01 } && abs(gear.frame.midY - glide.to[C.gearY.rawValue]) < 1 }
 
     /// Only the piece in use can be clicked, wherever the others happen to be.
     override func hitTest(_ point: NSPoint) -> NSView? {
