@@ -260,4 +260,66 @@ final class DayTests: XCTestCase {
         XCTAssertEqual(rest.width, Metrics.bump.width, accuracy: 0.01)
         XCTAssertEqual(rest.midY, 300, accuracy: 0.01); XCTAssertLessThan(rest.height, 60)
     }
+
+    // MARK: Claude
+
+    private func use(_ name: String, _ args: [String: Any] = [:], _ d: inout Day) throws -> [String: Any] {
+        let s = try Tools.run(name, args, on: &d, now: at(1, 9))
+        return try JSONSerialization.jsonObject(with: Data(s.utf8)) as! [String: Any]
+    }
+    private func refused(_ name: String, _ args: [String: Any], _ d: Day, line: UInt = #line) {
+        var copy = d
+        XCTAssertThrowsError(try Tools.run(name, args, on: &copy, now: at(1, 9)), line: line)
+        XCTAssertEqual(copy, d, "a refusal changes nothing", line: line)
+    }
+
+    func testClaudeAddsEditsMovesAndRemoves() throws {
+        var d = Day(key: "2027-01-01")
+        d.screens["a"] = Placement()
+        let r = try use("add_items", ["items": [["list": "top", "title": " Ship it\n", "done_when": "It is live"], ["list": "quick", "title": "Call"],
+                                                ["list": "quick", "title": "Post"], ["list": "reminders", "title": "Water", "time": "9:05"]]], &d)
+        XCTAssertEqual((r["added"] as? [Any])?.count, 4)
+        XCTAssertEqual(d.top[0].title, "Ship it"); XCTAssertEqual(d.reminders[0].minute, 545)
+        func id(_ u: UUID) -> String { String(u.uuidString.prefix(8)) }
+        _ = try use("edit_item", ["id": id(d.quick[1].id).lowercased(), "done": true, "position": 1], &d)
+        XCTAssertEqual(d.quick.map(\.title), ["Post", "Call"]); XCTAssertTrue(d.quick[0].done)
+        _ = try use("edit_item", ["id": id(d.quick[1].id), "list": "top", "title": "Call Ana", "position": 99], &d)
+        XCTAssertEqual(d.top.map(\.title), ["Ship it", "Call Ana"]); XCTAssertEqual(d.quick.count, 1)
+        _ = try use("edit_item", ["id": id(d.reminders[0].id), "time": "23:59"], &d)
+        XCTAssertEqual(d.reminders[0].minute, 1439)
+        _ = try use("remove_item", ["id": id(d.top[0].id)], &d)
+        XCTAssertEqual(d.top.map(\.title), ["Call Ana"]); XCTAssertEqual(d.screens.count, 1)
+    }
+
+    func testClaudeIsRefusedWithoutHarm() {
+        let d = Day.starter(now: at(1, 9), calendar: cal), quick = d.quick[0].id.uuidString, bell = d.reminders[0].id.uuidString
+        refused("add_items", ["items": [["list": "quick", "title": "fine"], ["list": "top", "title": "fourth"]]], d)
+        refused("add_items", ["items": [["list": "quick", "title": "  "]]], d)
+        refused("add_items", ["items": [["list": "quick", "title": String(repeating: "a", count: 201)]]], d)
+        for t in ["24:00", "9", "9:5", "-1:30", "", "٠٩:٣٠"] { refused("add_items", ["items": [["list": "reminders", "title": "x", "time": t]]], d) }
+        refused("add_items", ["items": [["list": "reminders", "title": "x"]]], d)
+        refused("edit_item", ["id": quick, "list": "top"], d)
+        refused("edit_item", ["id": quick, "time": "10:00"], d)
+        refused("edit_item", ["id": quick, "position": 0], d)
+        refused("edit_item", ["id": quick], d)
+        refused("edit_item", ["id": bell, "list": "quick"], d)
+        refused("remove_item", ["id": ""], d)
+        refused("remove_item", ["id": "00000000"], d)
+        refused("quit", [:], d)
+    }
+
+    func testClaudeConversation() throws {
+        func say(_ s: String) -> [String: Any]? {
+            MCP.answer(Data(s.utf8)) { n, _ in (n, n == "bad") }.flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] }
+        }
+        let hello = say(#"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2024-11-05"}}"#)?["result"] as? [String: Any]
+        XCTAssertEqual(hello?["protocolVersion"] as? String, "2024-11-05")
+        XCTAssertNil(say(#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#))
+        let list = (say(#"{"jsonrpc":"2.0","id":"a","method":"tools/list"}"#)?["result"] as? [String: Any])?["tools"] as? [[String: Any]]
+        XCTAssertEqual(list?.compactMap { $0["name"] as? String }, ["get_day", "add_items", "edit_item", "remove_item"])
+        let bad = say(#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"bad"}}"#)?["result"] as? [String: Any]
+        XCTAssertEqual(bad?["isError"] as? Bool, true)
+        XCTAssertNotNil(say("nonsense")?["error"]); XCTAssertNotNil(say("[]")?["error"])
+        XCTAssertNotNil(say(#"{"jsonrpc":"2.0","id":3,"method":"other"}"#)?["error"])
+    }
 }

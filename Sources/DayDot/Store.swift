@@ -10,10 +10,14 @@ final class Store: ObservableObject {
     let folder: URL
     private var timer: Timer?
 
-    init() {
-        let folder = ProcessInfo.processInfo.environment["DAYDOT_DIR"].map { URL(fileURLWithPath: $0) }
+    nonisolated static var place: URL {
+        ProcessInfo.processInfo.environment["DAYDOT_DIR"].map { URL(fileURLWithPath: $0) }
             ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
                 .appendingPathComponent("Day Dot")
+    }
+
+    init() {
+        let folder = Self.place
         self.folder = folder
         file = DayFile(folder: folder)
         do {

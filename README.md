@@ -31,6 +31,22 @@ There is no ready-made download: the app is not registered with Apple, so a down
 
 To remove it, quit, delete the app, and delete `~/Library/Application Support/Day Dot`.
 
+## Let Claude edit your lists
+
+Day Dot can be a tool for Claude on the same Mac, so you can say "add call the bank to my quick tasks" or "remind me to stretch at 15:00". For Claude Code:
+
+```sh
+claude mcp add --scope user day-dot -- "/Applications/Day Dot.app/Contents/MacOS/DayDot" mcp
+```
+
+For the Claude desktop app, add this under `mcpServers` in `~/Library/Application Support/Claude/claude_desktop_config.json` and open Claude again:
+
+```json
+"day-dot": { "command": "/Applications/Day Dot.app/Contents/MacOS/DayDot", "args": ["mcp"] }
+```
+
+Claude can read, add, edit, tick off and remove tasks and reminders. It cannot reach anything else in the app. Claude on the web or a phone cannot use it, because the lists stay on your Mac. To stop, run `claude mcp remove --scope user day-dot`.
+
 ## Privacy and security
 
 - Your lists are one plain text file on your Mac, `~/Library/Application Support/Day Dot/day.json`, readable only by your user account.
@@ -38,6 +54,7 @@ To remove it, quit, delete the app, and delete `~/Library/Application Support/Da
 - For AI usage it starts the `claude` and `codex` tools you already have and asks for their limits. They go online with their own sign-in. Day Dot never reads that sign-in and sends no AI message. Hide the AI ring on every screen and they are never started.
 - For token cost it goes through the session records Claude Code and Codex keep on your Mac (`~/.claude/projects` and `~/.codex/sessions`, last 30 days) and takes only the model, the time and the token counts. It keeps the totals in `costs.plist` next to your lists, never the text of a conversation, and sends nothing. Hide the AI ring on every screen and the records are never read.
 - Now playing uses a part of macOS that Apple does not document, through a small library loaded by the Mac's own `perl`. An update to macOS could stop it working. Song names stay in memory and are never saved.
+- Claude can only reach your lists if you add the connection above. It works inside your user account, with nothing listening on the network. What Claude reads from your lists goes to Anthropic as part of that conversation.
 - It needs no special permissions. It follows the pointer's position so it knows when to open, and never watches what you type in other apps.
 - The app is not sandboxed, because it has to start the tools above.
 

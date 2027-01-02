@@ -113,7 +113,7 @@ struct SettingsView: View {
             line
         }
         add("Add Task") { store.day.quick.append(DayDotCore.Task("")) }
-        Text("Finished tasks clear at 4 in the morning. The rest stay.").type(12.5).foregroundStyle(Ink.soft).padding(.top, 10)
+        Text("Finished tasks clear at 4 in the morning. The rest stay.").type(12.5).foregroundStyle(Ink.faint).padding(.top, 10)
     }
 
     private func time(_ id: UUID) -> Binding<Date> {
@@ -139,7 +139,7 @@ struct SettingsView: View {
             line
         }
         add("Add Reminder") { store.day.reminders.append(Reminder("", hour: 9)) }
-        Text("The dot turns orange when one is due.").type(12.5).foregroundStyle(Ink.soft).padding(.top, 10)
+        Text("The dot turns orange when one is due.").type(12.5).foregroundStyle(Ink.faint).padding(.top, 10)
     }
 
     private func length(_ name: String, _ key: WritableKeyPath<TimerLengths, Int>, _ range: ClosedRange<Int>, step: Int) -> some View {
@@ -168,7 +168,7 @@ struct SettingsView: View {
         length("Long Break", \.long, 5...60, step: 5)
         line
         Text("A long break comes after four focus sessions. When time is up you hear a sound and the timer opens for a moment.")
-            .type(12.5).foregroundStyle(Ink.soft).fixedSize(horizontal: false, vertical: true).padding(.top, 12)
+            .type(12.5).foregroundStyle(Ink.faint).fixedSize(horizontal: false, vertical: true).padding(.top, 12)
     }
 
     /// One dark track with the current choice lit, so the white button stays the only white one.
@@ -210,7 +210,7 @@ struct SettingsView: View {
         }.monospacedDigit().accessibilityElement(children: .combine).padding(.bottom, 8)
         if !costs.ready { Text("Still adding up. The first time takes a minute or two.").type(12.5).foregroundStyle(Ink.amber).padding(.bottom, 4) }
         Text("An estimate at the published pay-per-use prices. If you pay for a plan, this is not your bill.")
-            .type(12.5).foregroundStyle(Ink.soft).fixedSize(horizontal: false, vertical: true)
+            .type(12.5).foregroundStyle(Ink.faint).fixedSize(horizontal: false, vertical: true)
         line.padding(.top, 12)
         Button { withAnimation(.smooth(duration: 0.25)) { showPrices.toggle() } } label: {
             HStack(spacing: 9) {
@@ -264,7 +264,7 @@ struct SettingsView: View {
         let app = NSApp.delegate as? AppDelegate
         heading("This Screen")
         choice([(false, "Left"), (true, "Right")], bar.right) { bar.setRight($0) }
-        Text("You can also drag the bar up, down or across.").type(12.5).foregroundStyle(Ink.soft).padding(.top, 8)
+        Text("You can also drag the bar up, down or across.").type(12.5).foregroundStyle(Ink.faint).padding(.top, 8)
         toggle("Always Open", Binding(get: { bar.stay }, set: { bar.setStay($0) })).padding(.top, 8)
         line
         heading("Show on This Screen").padding(.top, 20)

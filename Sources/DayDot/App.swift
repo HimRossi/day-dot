@@ -5,6 +5,7 @@ import DayDotCore
 @main
 enum Main {
     @MainActor static func main() {
+        if CommandLine.arguments.dropFirst().first == "mcp" { Claude.serve(); return }
         let app = NSApplication.shared
         let delegate = AppDelegate()
         app.delegate = delegate
@@ -24,6 +25,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         signal(SIGPIPE, SIG_IGN)
         buildEditMenu()
         store = Store()
+        Claude.listen(store)
         shared = Shared(store: store, player: Player(), usage: Usage(), costs: Costs(folder: store.folder), timer: FocusTimer(store.day.timer ?? TimerLengths()))
         shared.timer.ended = { [weak self] in self?.barUnderPointer?.peek(.timer) }
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in

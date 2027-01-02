@@ -14,6 +14,8 @@ enum Ink {
     private static var strong: Bool { NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast }
     /// On black: soft 8.3 to 1, faint 5.3 to 1. Apple asks for at least 4.5 at these sizes.
     static var soft: Color { .white.opacity(strong ? 0.85 : 0.64) }
+    /// Names the number above it, so it is brighter than a remark, which is faint.
+    static var label: Color { .white.opacity(strong ? 0.95 : 0.8) }
     static var faint: Color { .white.opacity(strong ? 0.75 : 0.5) }
     static var track: Color { .white.opacity(strong ? 0.35 : 0.18) }
     static var line: Color { .white.opacity(strong ? 0.35 : 0.12) }

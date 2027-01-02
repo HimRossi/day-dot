@@ -136,14 +136,14 @@ struct CardView: View {
                 ForEach(Array(s.windows.prefix(3).enumerated()), id: \.offset) { _, w in
                     VStack(alignment: .leading, spacing: 0) {
                         Text("\(Int(w.percent.rounded()))%").type(23).monospacedDigit().foregroundStyle(w.percent >= 75 ? Ink.amber : .white)
-                        Text(w.label).type(12.5).foregroundStyle(Ink.soft).lineLimit(1)
+                        Text(w.label).type(12.5, .medium).foregroundStyle(Ink.label).lineLimit(1)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
             .padding(.top, 5)
             if let w = s.windows.max(by: { $0.percent < $1.percent }), let r = w.resets {
-                Text("\(w.label) resets \(Self.when(r, store.now))").type(12.5).foregroundStyle(Ink.soft).padding(.top, 7)
+                Text("\(w.label) resets \(Self.when(r, store.now))").type(12.5).foregroundStyle(Ink.faint).padding(.top, 7)
             }
         }
         if !costs.models(Ledger.days).isEmpty {
@@ -153,7 +153,7 @@ struct CardView: View {
                 ForEach([(1, "Today"), (7, "7 days"), (30, "30 days")], id: \.0) { n, label in
                     VStack(alignment: .leading, spacing: 0) {
                         Text(Prices.money(costs.spent(n), short: true)).type(20).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
-                        Text(label).type(12.5).foregroundStyle(Ink.soft).lineLimit(1)
+                        Text(label).type(12.5, .medium).foregroundStyle(Ink.label).lineLimit(1)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
